@@ -2,8 +2,10 @@
 
 ## Unreleased
 
-- Linux: OpenGL. `NSOpenGLView` apps draw straight into their window through EGL (loaded only when an app uses it), with the composited
-  fallback for systems without a window surface; shared with Windows in `src/glhost.inc`.
+- OpenGL on Windows and Linux: the older fixed-function calls in an `NSOpenGLView`. Opaque views as wide as their window are drawn straight into
+  it; other layouts are composited. Windows uses WGL, Linux EGL (loaded only when an app uses it). `SCION_TRACE_GL=1` and
+  `SCION_PROFILE_FRAMES=1` help to find slow frames (`docs/testing.md`).
+- Drawing: opaque fills and image copies at whole pixels use native pixel operations instead of the rasterizer.
 - Linux: characters the chosen font lacks (arrows, symbols, other scripts) come from another installed font instead of showing as boxes.
 - Linux: a click in the menu bar right after the pointer left an OpenGL or Metal view no longer misses, and a titled window's top no longer
   opens above the screen.
@@ -12,6 +14,11 @@
 - AppKit: named pasteboards (drag, find...) hold data of any type and no longer share the clipboard; drags with `dragImage:at:...` between
   views of one window; `beginSheet:modalForWindow:modalDelegate:didEndSelector:contextInfo:`, `-[NSImage compositeToPoint:operation:]`,
   `convertBaseToScreen:`, `NSDragPboard`, `NSShowAnimationEffect`; nib windows with a close or minimize button get their title bar.
+- AppKit: a window gives keyboard focus to its initial responder when it opens, unless the app chose another; nib windows without a style mask get
+  the standard frame; the notification of a new backing scale carries the previous scale also when a move or resize comes first.
+- Windows: a title bar stays in the work area when a menu appears above the content.
+- Foundation: empty dictionary literals link with recent Clang versions (`__NSDictionary0__struct`).
+- Build: the Linux host compiles with GCC 16.
 
 ## 0.5.2 (2026-12-22)
 
