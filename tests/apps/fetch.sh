@@ -27,6 +27,8 @@ npm_bin() {  # npm_bin PACKAGE VERSION FILE-IN-PACKAGE OUT
 # eul 1.6.2 (MIT): SwiftUI menu bar system monitor (CPU, memory, network, battery); the Swift workflow reports what
 # Scion still lacks for it
 [ -d eul.app ] || { get https://github.com/gao-sun/eul/releases/download/v1.6.2/eul.app.zip eul.zip && unzip -oq eul.zip && rm -rf eul.zip __MACOSX; }
+# MacSwear 1.1 (public domain): an AppKit game on fixed-function OpenGL (NSOpenGLView), arm64
+[ -d MacSwear.app ] || { get https://github.com/HenkPoley/MacSwear/releases/download/v1.1.0/MacSwear-Release-macOS14.zip macswear.zip && unzip -oq macswear.zip && rm -rf macswear.zip __MACOSX; }
 # Hex Fiend 2.18.1 (BSD-2-Clause): document-based AppKit app
 if [ ! -d "Hex Fiend.app" ]; then
   get https://github.com/HexFiend/HexFiend/releases/download/v2.18.1/Hex_Fiend_2.18.1.dmg hexfiend.dmg
