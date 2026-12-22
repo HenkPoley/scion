@@ -312,7 +312,12 @@ static void set_size_limit(NSWindow *w, uint32_t wid, int what, NSSize s, CGFloa
     ui(UI_WINDOW_SET, _wid, UI_W_SHOW, (uint64_t)how, 0, 0);
     _isVisible = how != 0;
     if (_isVisible && !was) { g_needs_update = YES; [_contentView setNeedsLayout:YES]; [self _mwSetNeedsRender]; }
-    if (how == 2) [self _mwRefresh];
+    if (how == 2) {
+        [self _mwGeometry];
+        NSView *initial = self.initialFirstResponder;
+        if (!was && [self firstResponder] == self && initial.window == self)
+            [self makeFirstResponder:initial];
+    }
 }
 - (void)makeKeyAndOrderFront:(id)s { [self _mwShow:2]; }
 - (void)orderFront:(id)s { [self _mwShow:1]; }
