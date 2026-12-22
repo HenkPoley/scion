@@ -304,6 +304,7 @@ static void set_size_limit(NSWindow *w, uint32_t wid, int what, NSSize s, CGFloa
 
 - (void)_mwShow:(int)how {
     if (_closed) return;
+    if (how && [g_windows indexOfObjectIdenticalTo:self] == NSNotFound) [g_windows addObject:self];   /* shown again after -close */
     BOOL was = _isVisible;
     ui(UI_WINDOW_SET, _wid, UI_W_SHOW, (uint64_t)how, 0, 0);
     _isVisible = how != 0;
@@ -324,12 +325,17 @@ static void set_size_limit(NSWindow *w, uint32_t wid, int what, NSSize s, CGFloa
 - (void)becomeMainWindow { [self _mwPost:NSWindowDidBecomeMainNotification]; }
 - (void)resignMainWindow { [self _mwPost:NSWindowDidResignMainNotification]; }
 - (void)close {
-    if (_closed) return;
+    if (_closed || [g_windows indexOfObjectIdenticalTo:self] == NSNotFound) return;
     [self retain];
     [self _mwPost:NSWindowWillCloseNotification];
-    _closed = YES; _isVisible = NO;
-    [_contentView _mwDetachLayers]; /* Metal stops presenting before the host window goes */
-    ui(UI_WINDOW_SET, _wid, UI_W_CLOSE, 0, 0, 0);
+    if (_releasedWhenClosed) {
+        _closed = YES; _isVisible = NO;
+        [_contentView _mwDetachLayers]; /* Metal stops presenting before the host window goes */
+        ui(UI_WINDOW_SET, _wid, UI_W_CLOSE, 0, 0, 0);
+    } else { /* only hidden: its owner can show it again (a Preferences window). -dealloc destroys the host window */
+        [self _mwShow:0];
+        if (_isKey) { _isKey = NO; [self resignKeyWindow]; [self resignMainWindow]; } /* off the list, it gets no more host events */
+    }
     [g_windows removeObjectIdenticalTo:self];
     /* ponytail: "released when closed" gives up no reference of its creator's: code built with ARC releases its own,
        and both would free the window twice (once more for each object, a notification say, still holding it). Code
