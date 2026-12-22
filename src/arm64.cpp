@@ -1,5 +1,6 @@
 /* arm64.cpp — arm64 guests on dynarmic: memory, LSE/LRCPC2 emulation, hostcalls via SVC. */
 #include "scion.h"
+#include "uibridge.h"
 #include <atomic>
 #include <mutex>
 #include <vector>
@@ -149,7 +150,60 @@ void arm64_alias_set(uint64_t dst, uint64_t len, uint64_t src) {
     g_mem_gen++;
 }
 
+#ifdef _WIN32
+/* Attribute a long swap-to-swap interval without interrupting the JIT.
+   Code reads include validating cached translations as well as new code. */
+struct FrameProfile {
+    bool enabled = getenv("SCION_PROFILE_FRAMES") != nullptr;
+    uint64_t previous = 0, last = 0, cycles = 0, reads = 0, begin = 0;
+    uint64_t host = 0, wait = 0, requested = 0, batch = 0, gap = 0, peak = 0;
+    unsigned frame = 0, calls = 0, slow = 0, next = 0;
+    A op = 0;
+    static uint64_t ticks() {
+        LARGE_INTEGER t;
+        QueryPerformanceCounter(&t);
+        return t.QuadPart;
+    }
+    void record(unsigned n, const A *args, uint64_t start, uint64_t code) {
+        const uint64_t end = ticks(), elapsed = end - start;
+        if (last && start - last > gap) { gap = start - last; next = n; }
+        last = end;
+        host += elapsed;
+        ++calls;
+        if (elapsed > peak) { peak = elapsed; slow = n; op = n == HC_ui ? args[0] : 0; }
+        if (n != HC_ui) return;
+        if (args[0] == UI_NEXT_EVENT) {
+            wait += elapsed;
+            if (args[2] > 0) requested += args[2];
+        }
+        if (args[0] == MW_GL_BATCH) batch += elapsed;
+        if (args[0] == MW_GL_BEGIN_WINDOW) begin = start;
+        if (args[0] != MW_GL_END_WINDOW) return;
+        LARGE_INTEGER freq;
+        QueryPerformanceFrequency(&freq);
+        auto us = [&](uint64_t t) { return t * 1000000 / freq.QuadPart; };
+        ULONG64 cpu = 0;
+        QueryThreadCycleTime(GetCurrentThread(), &cpu);
+        ++frame;
+        if (previous && (us(end - previous) > 25000 || frame % 600 == 0)) {
+#define HC_NAME(name) #name,
+            static const char *names[] = { HOSTCALLS(HC_NAME) };
+#undef HC_NAME
+            frame_trace("scion: profile frame=%u us=%llu cycles=%llu pre_draw=%llu wait=%llu requested=%llu host=%llu calls=%u longest=%s/%lld:%llu guest_gap=%llu before=%s code_reads=%llu batch=%llu end_window=%llu\n",
+                frame, us(end-previous), cpu-cycles, begin >= previous ? us(begin-previous) : 0,
+                us(wait), requested/1000, us(host), calls, names[slow], op, us(peak), us(gap),
+                names[next], code-reads, us(batch), us(elapsed));
+        }
+        reads = code; cycles = cpu; previous = end;
+        host = wait = requested = batch = peak = gap = calls = 0;
+    }
+};
+#endif
+
 struct ArmEnv final : Dynarmic::A64::UserCallbacks {
+#ifdef _WIN32
+    FrameProfile profile;
+#endif
     Dynarmic::A64::Jit *jit = nullptr;
     Dynarmic::A64::UserConfig cfg;
     size_t inv_seen = 0;
@@ -351,7 +405,13 @@ struct ArmEnv final : Dynarmic::A64::UserCallbacks {
         if (n >= HC_COUNT) { jit->HaltExecution(); return; } /* return-from-entry trap */
         A a[6]; for (int i = 0; i < 6; i++) a[i] = (A)jit->GetRegister(i);
         in_hostcall = true;     /* a suspender reads our registers (snapshot on demand) while we block */
+#ifdef _WIN32
+        uint64_t start = profile.enabled ? FrameProfile::ticks() : 0;
+#endif
         A r = g_hc[n](a[0], a[1], a[2], a[3], a[4], a[5]);
+#ifdef _WIN32
+        if (profile.enabled) profile.record(n, a, start, code_reads);
+#endif
         in_hostcall = false;
         jit->SetRegister(0, (uint64_t)r);
         apply_invalidations();

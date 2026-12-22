@@ -6,6 +6,7 @@
  * Status items are StatusNotifierItems on D-Bus (see "the tray").
  * HiDPI: a scale per screen (screen_dpi; 96 = 1x), from SCION_SCALE, GDK_SCALE or Xft.dpi. A window takes the scale of
  * the screen it is on, and when that changes it keeps its size in points (UI_EV_DPI), as on Windows.
+ * OpenGL views are in gl_linux.inc.
  * ponytail, not yet: per-pixel transparent windows, BMP/TIFF/GIF images. */
 #include "scion.h"
 #include "uibridge.h"
@@ -30,6 +31,7 @@
 #include <unistd.h>
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <condition_variable>
 #include <deque>
 #include <functional>
@@ -199,6 +201,8 @@ struct Win {
     int mb = 0;                      /* the menu bar's height: the client area is the content plus the bar, above it */
     int dpi = 96;                    /* its screen's scale (UI thread) */
     unsigned long content = 0;       /* a Metal layer's X window: a child under the menu bar (Vulkan presents to it) */
+    unsigned long gl_content = 0;    /* the same for OpenGL frames (gl_linux.inc); hidden while the guest composites the window */
+    std::atomic<bool> gl_shown{false}; std::atomic<int> gl_w{0}, gl_h{0};   /* it is mapped; its size */
     int minw = 0, minh = 0, maxw = 0, maxh = 0;   /* content size limits */
     std::vector<int> bar_top, bar_x, bar_w; int bar_hot = -1, bar_open = -1;   /* the bar's titles (UI thread) */
 };
@@ -329,7 +333,8 @@ static A popup_menu(Win *w, int x, int y, const MwMenuItem *items, A n);
 static void tray_update(int id);
 static A tray_test(int id, int op, char *buf, A cap);
 static A tray_menu(int id, const MwMenuItem *items, A n);
-enum { UI_PRIV_METAL = 1000 };   /* ui_native_window: the window gets a Metal layer -> the X window it draws into */
+enum { UI_PRIV_METAL = 1000,   /* ui_native_window: the window gets a Metal layer -> the X window it draws into */
+       UI_PRIV_GL };           /* gl_linux.inc: window, 1 shows / 0 hides the child OpenGL frames go to -> its X window */
 static void drain_reqs() {
     for (;;) {
         Req *q = nullptr;
@@ -564,6 +569,13 @@ static A inject(Win *w, unsigned msg, uint64_t wp, uint64_t lp) {
     return -1;
 }
 
+/* a child window without input: the pointer stays in SDL's window. Else SDL gets no motion when the pointer jumps from the
+ * child to the menu bar, and a click there counts where the pointer was before */
+static void no_input(Display *d, Window w) {
+    static void *lib = dlopen("libXext.so.6", RTLD_NOW | RTLD_LOCAL);
+    static auto shape = lib ? (void (*)(Display *, Window, int, int, int, XRectangle *, int, int, int))dlsym(lib, "XShapeCombineRectangles") : nullptr;
+    if (shape) shape(d, w, 2 /* ShapeInput */, 0, 0, nullptr, 0, 0 /* ShapeSet */, 0);
+}
 static A ui_thread_op(Req *q) {
     switch (q->op) {
     case UI_WINDOW_CREATE: {
@@ -667,10 +679,30 @@ static A ui_thread_op(Req *q) {
             XSetWindowAttributes a{}; a.background_pixmap = None;   /* nothing painted over Vulkan's frames */
             int cw = 1, ch = 1; SDL_GetWindowSize(w->sw, &cw, &ch);
             w->content = XCreateWindow(d, i.info.x11.window, 0, w->mb, (unsigned)std::max(1, cw), (unsigned)std::max(1, ch - w->mb), 0, CopyFromParent,
-                                       InputOutput, CopyFromParent, CWBackPixmap, &a);   /* no input of its own: it goes up to SDL's window */
+                                       InputOutput, CopyFromParent, CWBackPixmap, &a);
+            no_input(d, w->content);
             XMapWindow(d, w->content); XSync(d, False);
         }
         return (A)w->content;
+    }
+    case UI_PRIV_GL: {   /* every window's own is left to SDL, which shows what the guest composites */
+        Win *w = win_by_id((uint32_t)q->a);
+        SDL_SysWMinfo i; SDL_VERSION(&i.version);
+        if (!w || !w->sw || !SDL_GetWindowWMInfo(w->sw, &i) || i.subsystem != SDL_SYSWM_X11) return 0;
+        Display *d = i.info.x11.display;
+        if (!q->b) {
+            if (w->gl_content && w->gl_shown) { XUnmapWindow(d, w->gl_content); XSync(d, False); w->gl_shown = false; }
+            return (A)w->gl_content;
+        }
+        if (!w->gl_content) {
+            XSetWindowAttributes a{}; a.background_pixmap = None;
+            w->gl_content = XCreateWindow(d, i.info.x11.window, 0, w->mb, 1, 1, 0, CopyFromParent, InputOutput, CopyFromParent, CWBackPixmap, &a);
+            no_input(d, w->gl_content);
+        }
+        place_content(w);
+        if (!w->gl_shown) { XMapWindow(d, w->gl_content); w->gl_shown = true; }
+        XSync(d, False);
+        return (A)w->gl_content;
     }
     case UI_CURSOR:
         if (q->a == 0) { SDL_ShowCursor(SDL_DISABLE); return 0; }
@@ -740,6 +772,7 @@ static A ui_thread_op(Req *q) {
     case UI_PRESENT: {
         Win *w = win_by_id((uint32_t)q->a);
         if (!w || !w->sw) return -1;
+        if (w->gl_shown) { Req hide{UI_PRIV_GL, q->a, 0, 0, 0, 0, 0, false}; ui_thread_op(&hide); }   /* OpenGL frames no longer cover it */
         redraw(w);
         return 0;
     }
@@ -1226,12 +1259,14 @@ static void check_dpi(Win *w) {
     MwEvent e = ev(w, UI_EV_DPI); e.a = (uint32_t)dpi; push(e);
     redraw(w);
 }
-static void place_content(Win *w) {   /* the Metal layer's child window: the whole content, under the bar */
-    if (!w->content || !w->sw) return;
+static void place_content(Win *w) {   /* the child windows of a Metal layer and of OpenGL frames: the whole content, under the bar */
+    if ((!w->content && !w->gl_content) || !w->sw) return;
     SDL_SysWMinfo i; SDL_VERSION(&i.version);
     if (!SDL_GetWindowWMInfo(w->sw, &i) || i.subsystem != SDL_SYSWM_X11) return;
     int cw = 1, ch = 1; SDL_GetWindowSize(w->sw, &cw, &ch);
-    XMoveResizeWindow(i.info.x11.display, w->content, 0, w->mb, (unsigned)std::max(1, cw), (unsigned)std::max(1, ch - w->mb));
+    cw = std::max(1, cw); ch = std::max(1, ch - w->mb);
+    for (unsigned long c : {w->content, w->gl_content}) if (c) XMoveResizeWindow(i.info.x11.display, c, 0, w->mb, (unsigned)cw, (unsigned)ch);
+    w->gl_w = cw; w->gl_h = ch;
     XFlush(i.info.x11.display);
 }
 static A menu_set(const MwMenuItem *items, A n) {   /* UI_MENU: the bar of every window */
@@ -1859,6 +1894,8 @@ bool ui_native_window(uint64_t sdl_window, uint32_t w, uint32_t h, const char *t
     return true;
 }
 
+#include "gl_linux.inc"
+
 /* ======================================================================= the hostcall */
 HCABI A hc_ui(A op, A a, A b, A c, A d, A e) {
     if (op == MW_PIXEL_FILL && a) { mw_fill_pixels((const mw_pixel_fill *)a); return 1; }
@@ -1866,6 +1903,11 @@ HCABI A hc_ui(A op, A a, A b, A c, A d, A e) {
     switch (op) {
     case UI_NEXT_EVENT: ui_start(); return next_event((MwEvent *)a, (int64_t)b);
     case UI_WAKE: { std::lock_guard<std::mutex> l(g_qmu); g_woken = true; } g_qcv.notify_all(); return 0;
+    case MW_GL_COMMAND ... MW_GL_BATCH: case MW_GL_VIEWPORT ... MW_GL_TEST: return gl_host::op(op, a, b, c, d, e);
+    case MW_TRACE_LINE:
+        if (!a || b <= 0 || b > 1024) return 0;
+        frame_trace("%.*s", (int)b, (const char *)a);
+        return 1;
     case UI_WINDOW_CREATE: case UI_WINDOW_SET: case UI_WINDOW_INFO: case UI_SCREEN: case UI_MENU: case UI_CURSOR: case UI_MOUSE_POS:
     case UI_INJECT: case UI_FILE_DIALOG: case UI_POPUP_MENU: case UI_STATUS_ITEM: case UI_CLIPBOARD:
         return on_ui((int)op, a, b, c, d, e);

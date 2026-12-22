@@ -46,6 +46,7 @@ Metal modern AIR {arch}            | METAL IRIDIUM-NG OK  | 0   | - | ng_{arch}
 MSL at run time {arch}             | METAL MSL OK         | 0   | - | msl_{arch}
 MetalFX {arch}                     | METALFX OK           | 0   | - | metalfx_{arch}
 # AppKit, input, audio
+OpenGL window {arch}               | OPENGL OK            | 0   | - | opengl_{arch}
 AppKit {arch}                      | APPKIT OK            | 0   | - | appkit_{arch}
 file dialogs, context menus {arch} | DIALOGS OK           | 0   | - | dialogs_{arch}
 menu bar, menus (Linux) x86_64     | MENUBAR OK           | 0   | DISPLAY=:89 | menubar_x86_64

@@ -1285,7 +1285,160 @@ static A present(Win *w, const MwImage *img) {
     return 0;
 }
 
+#include <GL/gl.h>
+#include <GL/glu.h>
+#include "glcalls.h"
+typedef HGLRC GLContextRef;
+typedef HWND GLWindowRef;
+#include "glhost.inc"
+static A gl_context(A b, A c) {
+    switch (b) {
+    case 0: {
+        HWND hwnd = (HWND)c;
+        if (!IsWindow(hwnd)) return 0;
+        HDC dc = GetDC(hwnd);
+        if (!dc) return 0;
+        PIXELFORMATDESCRIPTOR p = {};
+        p.nSize = sizeof p; p.nVersion = 1;
+        p.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
+        p.iPixelType = PFD_TYPE_RGBA; p.cColorBits = 32; p.cDepthBits = 24;
+        int format = GetPixelFormat(dc);
+        if (!format) { format = ChoosePixelFormat(dc, &p); if (!format || !SetPixelFormat(dc, format, &p)) { ReleaseDC(hwnd, dc); return 0; } }
+        HGLRC ctx = wglCreateContext(dc);
+        if (getenv("SCION_TRACE_GL")) frame_trace("scion: GL context %p window %p error=%lu\n", ctx, hwnd, GetLastError());
+        ReleaseDC(hwnd, dc);
+        return (A)ctx;
+    }
+    case 2: return wglDeleteContext((HGLRC)c);
+    }
+    return 0;
+}
+/* Only during an AppKit window pass. The WGL drawable includes the
+   status strip below the guest's zero-origin NSOpenGLView. */
+static thread_local GLWindowPass gl_pass;
+
+// A context owns its texture until wglDeleteContext. No GPU readback
+// or re-upload is necessary while the AppKit strip remains unchanged.
+static thread_local std::map<HGLRC, GLuint> gl_strips;
 A hc_ui(A op, A a, A b, A c, A d, A e) {
+    static thread_local HWND gl_window;
+    static thread_local uint64_t gl_batch_ns;
+    static thread_local bool test_gl;
+    static thread_local unsigned test_pixels;
+    if (op == MW_GL_TEST) {
+        if (a) return test_pixels;
+        test_gl = true;
+        test_pixels = 0;
+        return 1;
+    }
+    if (op == MW_TRACE_LINE) {
+        if (!a || b <= 0 || b > 1024) return 0;
+        frame_trace("%.*s", (int)b, (const char *)a);
+        return 1;
+    }
+    if (op == MW_GL_CONTEXT && a == 2) gl_strips.erase((HGLRC)b);
+    if (op == MW_GL_CONTEXT) return gl_context(a, b);
+    if (op == MW_GL_COMMAND) return gl_command_run((unsigned)a, b);
+    if (op == MW_GL_BATCH) {
+        if (!a || b > 4096) return 0;
+        uint64_t start = now_ns();
+        gl_run_batch((const struct gl_command *)a, (size_t)b, gl_pass.context && gl_pass.context == wglGetCurrentContext() ? gl_pass.inset : 0);
+        gl_batch_ns += now_ns() - start;
+        return 0;
+    }
+    if (op == MW_GL_BEGIN_WINDOW) {
+        RECT r{};
+        static thread_local bool reported;
+        if (!reported && getenv("SCION_TRACE_GL")) {
+            GetClientRect((HWND)a, &r);
+            frame_trace("scion: GL drawable %ld x %ld viewport %lld x %lld inset %lld\n",
+                r.right, r.bottom, c, d, e);
+            reported = true;
+        }
+        if (gl_pass.context || !b || wglGetCurrentContext() != (HGLRC)b ||
+            gl_window != (HWND)a || !GetClientRect((HWND)a, &r) ||
+            c <= 0 || d <= 0 || e < 0 || c > 16384 || d > 16384 || e > 16384 ||
+            r.right != (int)c || r.bottom != (int)(d+e)) return 0;
+        gl_pass = {(HGLRC)b, (HWND)a, (int)c, (int)d, (int)e, {}};
+        glGetIntegerv(GL_VIEWPORT, gl_pass.viewport);
+        glViewport(0, (int)e, (int)c, (int)d);
+        return 1;
+    }
+    if (op == MW_GL_END_WINDOW) {
+        auto pass = gl_pass;
+        gl_pass = {};
+        if (!pass.context || pass.context != (HGLRC)a || wglGetCurrentContext() != pass.context) return 0;
+        uint64_t start = now_ns();
+        GLint v[4];
+        glGetIntegerv(GL_VIEWPORT, v);
+        glViewport(pass.viewport[0], pass.viewport[1], pass.viewport[2], pass.viewport[3]);
+        if (!c || v[0] || v[1] != pass.inset || v[2] != pass.width || v[3] != pass.height) {
+            if (getenv("SCION_TRACE_GL")) frame_trace("scion: GL fallback flush=%lld viewport=%d,%d %dx%d\n", c,v[0],v[1],v[2],v[3]);
+            return 0;
+        }
+        auto *strip = (const MwImage *)b;
+        if (strip) {
+            GLuint &texture = gl_strips[pass.context];
+            if ((!texture && !strip->pixels) || !strip->h || strip->w != (unsigned)pass.width || strip->h < (unsigned)pass.inset ||
+                strip->h > (unsigned)(pass.height + pass.inset)) return 0;
+            draw_gl_strip(*strip, texture);
+        } else if (pass.inset) return 0;
+        if (test_gl) {
+            test_pixels = gl_test_pixels(pass, test_pixels);
+            test_gl = false;
+        }
+        if (getenv("SCION_GL_VERIFY")) gl_verify(pass, strip);
+        Win *w = nullptr;
+        {
+            std::lock_guard<std::mutex> lock(g_wmu);
+            for (auto *candidate : g_wins)
+                if (candidate->hwnd == pass.window) { w = candidate; break; }
+        }
+        if (!w) return 0;
+        { // Stop WM_PAINT from overwriting swaps with the last software frame.
+            std::lock_guard<std::mutex> lock(w->pmu);
+            w->pw = w->ph = 0;
+            w->px.clear();
+        }
+        bool ok = SwapBuffers(wglGetCurrentDC()) != FALSE;
+        if (ok && getenv("SCION_TRACE_GL")) trace_gl_swap(pass, gl_batch_ns, start, strip && strip->pixels);
+        gl_batch_ns = 0;
+        return ok;
+    }
+    if (op == MW_GL_READ) { /* Return bottom-up RGBA rows. */
+        if (!a || !b || a > 16384 || b > 16384 || !c || !wglGetCurrentContext()) return 0;
+        gl_read_rgba((GLsizei)a, (GLsizei)b, (unsigned char *)c, gl_batch_ns);
+        gl_batch_ns = 0;
+        return 1;
+    }
+    if (op == MW_GL_BIND) { /* bind a context to a window on the calling thread */
+        HWND hwnd = (HWND)a;
+        if (!b) {
+            gl_window = nullptr;
+            return wglMakeCurrent(nullptr, nullptr);
+        }
+        if (wglGetCurrentContext() == (HGLRC)b && gl_window == hwnd) return 1;
+        HDC dc = GetDC(hwnd);
+        BOOL ok = dc && wglMakeCurrent(dc, (HGLRC)b);
+        gl_window = ok ? hwnd : nullptr;
+        if (ok && getenv("SCION_TRACE_GL")) {
+            static thread_local HGLRC reported;
+            if (reported != (HGLRC)b) {
+                reported = (HGLRC)b;
+                frame_trace("scion: GL vendor=%s renderer=%s version=%s\n",
+                    glGetString(GL_VENDOR), glGetString(GL_RENDERER), glGetString(GL_VERSION));
+            }
+        }
+        // scion-window uses CS_OWNDC. Keep the private DC valid for SwapBuffers.
+        if (dc && !ok) ReleaseDC(hwnd, dc);
+        return ok;
+    }
+    if (op == MW_GL_SWAP) return SwapBuffers(wglGetCurrentDC());
+    if (op == MW_GL_VIEWPORT) {
+        if (!a || !wglGetCurrentContext()) return 0;
+        glGetIntegerv(GL_VIEWPORT, (GLint *)a);
+        return 1;
+    }
     switch (op) {
     case UI_NEXT_EVENT: ui_start(); return next_event((MwEvent *)a, (int64_t)b);
     case UI_WAKE: ui_start(); SetEvent(g_qev); return 0;

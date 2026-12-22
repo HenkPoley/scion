@@ -4,6 +4,7 @@
  * are matched here, in -[NSApplication sendEvent:]; on Windows Ctrl+key also triggers a Command+key item. */
 #import "internal.h"
 #include <string.h>
+#include <stdlib.h>
 
 static BOOL g_dirty;
 static void flatten(NSMenu *m, int level, NSMutableArray *out);
@@ -323,6 +324,7 @@ void mw_menu_event(const MwEvent *e) {
         items[k].flags = item_flags(i, i.menu, NO);
     }
     ui(UI_MENU_STATE, U(items), n, 0, 0, 0);
+    if (getenv("SCION_TRACE_INPUT")) mw_frame_trace("scion: AppKit menu validated %lu items\n", (unsigned long)n);
     free(items);
     /* titles changed by the validation (e.g. "Enter/Exit Full Screen") show from the next opening */
 }

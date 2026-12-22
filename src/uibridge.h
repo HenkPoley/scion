@@ -58,7 +58,17 @@ enum {
                             program; 1 shows a path in the file manager (Explorer selects it; Linux opens its folder) -> 1 started */
     UI_STATUS_MENU,      /* id, const MwMenuItem *items, count (0: none): status item id's menu, for the desktop to show
                             (Linux: com.canonical.dbusmenu on D-Bus; ids are the guest's) -> 1, 0 when the host shows none */
+    MW_TRACE_LINE,       /* UTF-8 diagnostic and byte count. Return 1 if queued. */
     UI_OP_COUNT
+};
+
+/* Fixed-function OpenGL. The guest submits batches on the context thread. */
+enum {
+    MW_GL_COMMAND = 1000, MW_GL_CONTEXT, MW_GL_BIND, MW_GL_SWAP, MW_GL_READ, MW_GL_BATCH,
+    MW_GL_VIEWPORT = 1010,
+    MW_GL_BEGIN_WINDOW, /* window, context, width, height, bottom inset in pixels */
+    MW_GL_END_WINDOW,  /* context, optional MwImage bottom strip, swap */
+    MW_GL_TEST         /* arm a pixel check or read its result */
 };
 
 /* window style (NSWindowStyleMask values) */

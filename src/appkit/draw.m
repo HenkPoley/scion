@@ -979,6 +979,7 @@ void mw_render_window(NSWindow *w) {
     NSView *root = [w _mwRootView];
     if (!root || !w.isVisible) return;
     CGFloat s = w.backingScaleFactor;
+    if (mw_gl_render_window(w, root, s)) return;
     NSSize sz = root.frame.size;
     size_t pw = (size_t)lround(sz.width * s), ph = (size_t)lround(sz.height * s);
     if (!pw || !ph) return;

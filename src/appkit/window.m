@@ -3,6 +3,7 @@
  * (draw.m) once per event-loop pass after something asked for display, and shown by the host or over the Metal image. */
 #import "internal.h"
 #include <string.h>
+#include <stdlib.h>
 
 NSString *const NSBackingPropertyOldScaleFactorKey = @"NSBackingPropertyOldScaleFactorKey";
 
@@ -382,6 +383,8 @@ static void set_size_limit(NSWindow *w, uint32_t wid, int what, NSSize s, CGFloa
 
 /* ---------------------------------------------------------------- events */
 - (void)sendEvent:(NSEvent *)e {
+    if ((e.type == NSEventTypeKeyDown || e.type == NSEventTypeKeyUp) && getenv("SCION_TRACE_INPUT"))
+        mw_frame_trace("scion: AppKit key %s code=%u\n", e.type == NSEventTypeKeyDown ? "down" : "up", e.keyCode);
     switch (e.type) { /* clicks and keys usually change what controls show */
     case NSEventTypeKeyDown: case NSEventTypeKeyUp: case NSEventTypeLeftMouseDown: case NSEventTypeLeftMouseUp: case NSEventTypeRightMouseDown:
     case NSEventTypeRightMouseUp: case NSEventTypeScrollWheel: [self _mwSetNeedsRender]; break;

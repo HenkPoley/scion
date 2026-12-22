@@ -104,6 +104,24 @@ runs it on every pull request (the `air-corpus` job, whose summary gives the cou
 translate adds them with `scripts/air-corpus.sh --update`. The corpus checks that SPIR-V is valid, not that it
 computes what Metal does: the Metal tests run shaders and check their results.
 
+## Check OpenGL presentation
+
+Run the OpenGL window test for each guest architecture. It checks the color of the
+drawable and the bottom view before each swap. It also checks that a change to the
+bottom view updates its texture. On Linux it needs an X server and a desktop OpenGL driver
+(Mesa's software renderer will do, for example under Xvfb).
+
+Set `SCION_TRACE_GL=1` to log the viewport, time between swaps and number of texture
+uploads. Set `SCION_PROFILE_FRAMES=1` for ARM64 guests to record host calls, event
+waits and instruction reads when a frame takes more than 25 ms. The times overlap.
+The swap trace ends when the driver returns. The host call also includes the time
+to queue diagnostics. A worker writes these messages in order. If 128 messages
+are pending, Scion discards new messages and reports the count.
+
+Use `SCION_GL_BITMAP=1` to compare bitmap composition with direct presentation.
+Use `SCION_GL_VERIFY=1` to sample the back buffer. Disable this option before you
+measure frame times because a pixel read can stall the renderer.
+
 ## Writing a test
 
 1. Add a small program under `tests/<area>/` that checks what you implemented and prints `<NAME> OK` when every check

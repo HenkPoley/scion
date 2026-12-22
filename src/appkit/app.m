@@ -6,6 +6,20 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <stdio.h>
+#include <stdarg.h>
+
+void mw_frame_trace(const char *format, ...) {
+    char line[256];
+    va_list args;
+    va_start(args, format);
+    int n = vsnprintf(line, sizeof line, format, args);
+    va_end(args);
+    if (n <= 0) return;
+    if ((size_t)n >= sizeof line) n = sizeof line - 1;
+    if (ui(MW_TRACE_LINE, U(line), n, 0, 0, 0) != 1) fputs(line, stderr);
+}
+
 
 extern int (*_scion_ui_pump)(void);
 extern void (*_scion_main_wake)(void);

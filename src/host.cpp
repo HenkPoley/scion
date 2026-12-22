@@ -467,12 +467,15 @@ static A hc_mprotect(A addr, A len, A prot, A, A, A) {
     if (g_guest_arm) arm64_mem_changed();
     return ok ? 0 : -D_ENOMEM;
 }
+#include "frametrace.h"
+
 static void prof_report();
 A hc_exit(A code, A, A, A, A, A) {
     TRACE("exit(%lld)\n", (long long)code);
     prof_report();
     if (g_guest_arm) arm64_exit();
     if (g_trace && !g_missing.empty()) for (auto &m : g_missing) fprintf(stderr, "[scion] unimplemented import: %s\n", m.c_str());
+    frame_trace_finish();
     fflush(stdout); fflush(stderr);
     /* guest atexit handlers already ran (libSystem's exit); skip DLL teardown: Vulkan drivers can deadlock in it
      * when their worker threads are killed mid-lock */
