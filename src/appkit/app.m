@@ -505,6 +505,14 @@ FORWARD(magnifyWithEvent) FORWARD(rotateWithEvent) FORWARD(swipeWithEvent) FORWA
 - (void)setWindowsNeedUpdate:(BOOL)f { }
 - (void)miniaturizeAll:(id)s { for (NSWindow *w in g_windows_list()) [w miniaturize:s]; }
 - (void)arrangeInFront:(id)s { }
+/* sheets before macOS 10.9 */
+- (void)beginSheet:(NSWindow *)s modalForWindow:(NSWindow *)w modalDelegate:(id)d didEndSelector:(SEL)e contextInfo:(void *)c {
+    [w ?: s beginSheet:s completionHandler:^(NSModalResponse r) {
+        if (d && e) ((void (*)(id, SEL, NSWindow *, NSInteger, void *))objc_msgSend)(d, e, s, r, c);
+    }];
+}
+- (void)endSheet:(NSWindow *)s { [self endSheet:s returnCode:0]; }
+- (void)endSheet:(NSWindow *)s returnCode:(NSInteger)r { [s endSheet:s returnCode:r]; }
 - (NSModalResponse)runModalForWindow:(NSWindow *)w {
     [w _mwSetNoMenu:YES];
     [w makeKeyAndOrderFront:nil];
