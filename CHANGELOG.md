@@ -16,6 +16,8 @@
   `convertBaseToScreen:`, `NSDragPboard`, `NSShowAnimationEffect`; nib windows with a close or minimize button get their title bar.
 - AppKit: a window gives keyboard focus to its initial responder when it opens, unless the app chose another; nib windows without a style mask get
   the standard frame; the notification of a new backing scale carries the previous scale also when a move or resize comes first.
+- AppKit: pop-up buttons keep the enabled state of each menu item. A selection updates the bound index or tag before the button sends its action.
+- AppKit: an application can reopen a closed window when `releasedWhenClosed` is `NO`.
 - Windows: a title bar stays in the work area when a menu appears above the content.
 - Foundation: empty dictionary literals link with recent Clang versions (`__NSDictionary0__struct`).
 - Build: the Linux host compiles with GCC 16.
