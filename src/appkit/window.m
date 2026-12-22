@@ -932,6 +932,6 @@ static NSRect rect_of(NSPoint a, NSPoint b) { return NSMakeRect(fmin(a.x, b.x), 
     return b;
 }
 - (void)cacheDisplayInRect:(NSRect)r toBitmapImageRep:(NSBitmapImageRep *)b { [self layoutSubtreeIfNeeded]; mw_cache_display(self, r, b); }
-- (void)registerForDraggedTypes:(NSArray *)t { }
-- (void)unregisterDraggedTypes { }
+- (void)registerForDraggedTypes:(NSArray *)t { objc_setAssociatedObject(self, "mw_drag_types", t, OBJC_ASSOCIATION_COPY_NONATOMIC); }
+- (void)unregisterDraggedTypes { [self registerForDraggedTypes:nil]; }
 @end
