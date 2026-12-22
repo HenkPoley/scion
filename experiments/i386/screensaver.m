@@ -52,7 +52,8 @@
     if (sheet) [NSApp beginSheet:sheet modalForWindow:window modalDelegate:self didEndSelector:@selector(optionsEnded:code:info:) contextInfo:NULL];
 }
 - (void)optionsEnded:(NSWindow *)sheet code:(NSInteger)c info:(void *)i {   /* savers read their options when they start */
-    [sheet orderOut:nil]; [view stopAnimation]; [view startAnimation];
+    [sheet orderOut:nil]; if ([NSColorPanel sharedColorPanelExists]) [[NSColorPanel sharedColorPanel] close];
+    [view stopAnimation]; [view startAnimation];
 }
 @end
 int saver_main(void) {
