@@ -1259,8 +1259,10 @@ SET_OBJ(TrackFillColor, _trackFillColor, NSColor *)
     NSPoint at = [self convertPoint:NSMakePoint(b.origin.x, self.isFlipped ? NSMaxY(b) : b.origin.y) toView:nil];
     NSMenuItem *i = mw_popup_choose(_menu, self.window, at);
     self.highlighted = NO;
-    if (!i || !i.enabled) return;
-    if (!_pullsDown) [self selectItem:i];
+    if (i && i.enabled) [self _mwChose:i];
+}
+- (void)_mwChose:(NSMenuItem *)i {
+    if (!_pullsDown) { [self selectItem:i]; mw_store_binding(self, @"selectedIndex", @([self _sel])); mw_store_binding(self, @"selectedTag", @(i.tag)); }
     if (i.action && i.action != @selector(_popUpItemAction:)) [NSApp sendAction:i.action to:i.target from:i];
     [self sendAction:self.action to:self.target];
 }

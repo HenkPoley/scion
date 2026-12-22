@@ -475,6 +475,13 @@ static void defaults_changed(NSString *k, BOOL did) {   /* observers of values.<
     } @catch (NSException *e) {}
 }
 - (void)observeValueForKeyPath:(NSString *)p ofObject:(id)o change:(NSDictionary *)c context:(void *)ctx { [self _mwApply]; }
+/* what the user chose goes to the bound object, before the control sends its action. ponytail: only pop-up buttons call this */
+- (void)_mwStore:(id)v {
+    NSValueTransformer *t = options[NSValueTransformerBindingOption];
+    if (!t && options[NSValueTransformerNameBindingOption]) t = [NSValueTransformer valueTransformerForName:options[NSValueTransformerNameBindingOption]];
+    if (t && ![[t class] allowsReverseTransformation]) return;
+    @try { [observed setValue:t ? [t reverseTransformedValue:v] : v forKeyPath:keyPath]; } @catch (NSException *e) { NSLog(@"binding %@: %@", binding, e); }
+}
 @end
 @implementation NSObject (NSKeyValueBindingCreation)
 + (void)exposeBinding:(NSString *)b {}
@@ -496,6 +503,7 @@ static void defaults_changed(NSString *k, BOOL did) {   /* observers of values.<
     return bi ? @{NSObservedObjectKey: bi->observed, NSObservedKeyPathKey: bi->keyPath, NSOptionsKey: bi->options ?: @{}} : nil;
 }
 @end
+void mw_store_binding(id o, NSString *b, id v) { NSDictionary *d = objc_getAssociatedObject(o, "mw_bindings"); [(_MWBinding *)d[b] _mwStore:v]; }
 @implementation NSWindow (MWTabbing)
 - (void)setUserInterfaceItemIdentifier:(NSString *)i { objc_setAssociatedObject(self, "mw_uiid", i, OBJC_ASSOCIATION_COPY); } - (NSString *)userInterfaceItemIdentifier { return objc_getAssociatedObject(self, "mw_uiid"); }
 @end

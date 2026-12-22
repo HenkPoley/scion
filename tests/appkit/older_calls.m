@@ -54,6 +54,9 @@ static BOOL nib_scroll_view(void) {
     return s.documentView == doc && [doc isDescendantOf:s];
 }
 
+@interface NSPopUpButton (Chosen) - (void)_mwChose:(NSMenuItem *)i; @end   /* Scion's own: the end of a click on an item */
+@interface Setting : NSObject @property NSInteger look, seen; @end
+@implementation Setting - (void)changed:(id)s { _seen = _look; } @end
 /* the items of a pop-up button stay enabled without an action, and with the internal one that old nibs archive */
 static void popups(void) {
     NSPopUpButton *b = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 80, 22) pullsDown:NO];
@@ -65,6 +68,13 @@ static void popups(void) {
     CHECK(![m itemAtIndex:0].enabled, "an item without an action is disabled in other menus");
     NSMenu *n = [[NSMenu alloc] initWithTitle:@"n"]; [n addItemWithTitle:@"x" action:NULL keyEquivalent:@""]; b.menu = n; [n update];
     CHECK([n itemAtIndex:0].enabled, "a menu given to a pop-up button");
+    Setting *o = [Setting new]; o.look = 1;
+    NSPopUpButton *p = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 80, 22) pullsDown:NO];
+    [p addItemsWithTitles:@[@"One", @"Two", @"Three"]]; p.target = o; p.action = @selector(changed:);
+    [p bind:@"selectedIndex" toObject:o withKeyPath:@"look" options:nil];
+    CHECK(p.indexOfSelectedItem == 1, "the bound value selects the item");
+    [p _mwChose:[p itemAtIndex:2]];
+    CHECK(o.look == 2 && o.seen == 2 && p.indexOfSelectedItem == 2, "a choice reaches the bound object before the action (%ld, %ld)", (long)o.look, (long)o.seen);
 }
 
 @interface Table : NSTableView { @public int ended, movement; } @end
