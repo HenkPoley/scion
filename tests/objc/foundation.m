@@ -43,6 +43,11 @@ int main(int argc, char **argv) {
         CHECK(ma.count == 3 && [ma[0] intValue] == 30);
         NSInteger sum = 0; for (NSNumber *n in ord) sum += n.integerValue;
         CHECK(sum == 6);
+        NSDictionary *empty = @{};
+        CHECK([empty isKindOfClass:[NSDictionary class]] && empty.count == 0 && empty[@"missing"] == nil);
+        NSMutableDictionary *emptyCopy = [empty mutableCopy];
+        emptyCopy[@"key"] = @1;
+        CHECK(emptyCopy.count == 1 && empty.count == 0);
         NSDictionary *d = @{@"one": @1, @"two": @2, @"three": @[@"x", @"y"]};
         CHECK(d.count == 3 && [d[@"two"] intValue] == 2 && [d[@"three"][1] isEqualToString:@"y"]);
         NSMutableDictionary *md = [NSMutableDictionary dictionary];
