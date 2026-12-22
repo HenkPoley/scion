@@ -5,6 +5,7 @@
 #import <ImageIO/ImageIO.h>
 #import <UserNotifications/UserNotifications.h>
 #include <stdio.h>
+#include <string.h>
 #include <math.h>
 @protocol MWKeyframes   /* SpriteKit's SKKeyframeSequence, without its header */
 - (id)initWithKeyframeValues:(NSArray *)v times:(NSArray *)t;
@@ -411,10 +412,31 @@ static uint32_t shown(NSWindow *w, NSPoint p) { /* BGRA of what the window shows
 }
 @end
 
+/* A bottom-up RGBA viewport clipped to two rows of a 2x BGRA bitmap. */
+static int check_flipped_image(void) {
+    const unsigned char rgba[] = {1,2,3,0, 4,5,6,0, 7,8,9,0};
+    unsigned char bgra[12] = {0};
+    const unsigned char expected[] = {0,0,0,0, 6,5,4,255, 3,2,1,255};
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGDataProviderRef data = CGDataProviderCreateWithData(NULL, rgba, sizeof rgba, NULL);
+    CGImageRef image = CGImageCreate(1, 3, 8, 32, 4, space, kCGImageAlphaNoneSkipLast, data, NULL, false, 0);
+    CGContextRef ctx = CGBitmapContextCreate(bgra, 1, 3, 8, 4, space,
+        kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+    CGContextScaleCTM(ctx, 2, 2);
+    CGContextClipToRect(ctx, CGRectMake(0, 0, 0.5, 1));
+    CGContextDrawImage(ctx, CGRectMake(0, 1.5, 0.5, -1.5), image);
+    CGContextRelease(ctx);
+    CGImageRelease(image);
+    CGDataProviderRelease(data);
+    CGColorSpaceRelease(space);
+    return memcmp(bgra, expected, sizeof expected) == 0;
+}
+
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     @autoreleasepool {
         cg();
+        CHECK(check_flipped_image(), "clipped bottom-up RGBA image at double scale");
         offscreen();
         [NSApplication sharedApplication];
         App *a = [App new];
