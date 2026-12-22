@@ -487,6 +487,9 @@ NSView *mw_nib_init_view(NSView *self, NSCoder *c) {
     NSWindowStyleMask style = [c containsValueForKey:@"NSWindowStyleMask"]
         ? (NSWindowStyleMask)[c decodeIntegerForKey:@"NSWindowStyleMask"]
         : NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
+    /* The close and minimize buttons live in the title bar: old nibs may name them without NSWindowStyleMaskTitled, and
+       their windows have one on a Mac (MacSwear's, 14). Resizable alone stays borderless. */
+    if (style & (NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable)) style |= NSWindowStyleMaskTitled;
     [self release];
     NSWindow *w = [[cls alloc] initWithContentRect:r styleMask:style backing:NSBackingStoreBuffered defer:YES];
     NSString *t = [c decodeObjectForKey:@"NSWindowTitle"]; if (t) w.title = t;
