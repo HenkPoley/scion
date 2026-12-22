@@ -661,6 +661,11 @@ static void menu_apply() {
             adjust(&r, GetWindowLongW(w->hwnd, GWL_STYLE), TRUE, win_dpi(w->hwnd));
             SetWindowPos(w->hwnd, nullptr, o.x + r.left, o.y + r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
             keep_content_height(w->hwnd, cr.bottom);
+            /* Keep the title bar accessible when the menu adds a row. */
+            RECT frame; MONITORINFO mi{sizeof mi};
+            if (GetWindowRect(w->hwnd, &frame) &&
+                GetMonitorInfoW(MonitorFromWindow(w->hwnd, MONITOR_DEFAULTTONEAREST), &mi) && frame.top < mi.rcWork.top)
+                SetWindowPos(w->hwnd, nullptr, frame.left, mi.rcWork.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
     if (old) DestroyMenu(old);
 }

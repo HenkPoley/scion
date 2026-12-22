@@ -483,7 +483,10 @@ NSView *mw_nib_init_view(NSView *self, NSCoder *c) {
     Class cls = cn ? NSClassFromString(cn) : Nil;
     if (!cls || ![cls isSubclassOfClass:[NSWindow class]]) cls = [NSWindow class];
     NSRect r = [c decodeRectForKey:@"NSWindowRect"];
-    NSWindowStyleMask style = (NSWindowStyleMask)[c decodeIntegerForKey:@"NSWindowStyleMask"];
+    /* A missing style uses the standard frame. An explicit zero selects a borderless window. */
+    NSWindowStyleMask style = [c containsValueForKey:@"NSWindowStyleMask"]
+        ? (NSWindowStyleMask)[c decodeIntegerForKey:@"NSWindowStyleMask"]
+        : NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
     [self release];
     NSWindow *w = [[cls alloc] initWithContentRect:r styleMask:style backing:NSBackingStoreBuffered defer:YES];
     NSString *t = [c decodeObjectForKey:@"NSWindowTitle"]; if (t) w.title = t;
