@@ -70,11 +70,12 @@ static int decode1(insn *n, uint32_t pc) {           /* returns 1 when the block
     memset(n, 0, sizeof *n); n->pc = pc; n->base = n->idx = NZ; uint32_t p = pc; int o16 = 0, rep = 0, reg, end = 0;
     for (;; p++) { uint8_t b = mem[p]; if (b == 0x66) o16 = 1; else if (b == 0xf2 || b == 0xf3) rep = b; else break; }
     uint8_t b = mem[p++];
-    if (o16 && !(b == 0x0f || b == 0x89 || b == 0x8b || b == 0xc7 || b == 0x90 || b == 0x83 || b == 0x81 || b == 0x39 || b == 0x3b)) die("16-bit form", pc);
+    if (o16 && !(b == 0x0f || b == 0x89 || b == 0x8b || b == 0xc7 || b == 0x90 || b == 0x83 || b == 0x81 || b == 0x39 || b == 0x3b || b == 0x3d)) die("16-bit form", pc);
     if (b < 0x40 && (b & 7) < 6) {
         int k = b >> 3 & 7, f = b & 7; const uint16_t *t = f & 1 ? alu : alub; if (t[k] == 0xffff) die("byte op", pc);
         if (o16 && k != 7) die("16-bit alu", pc);
-        if (f >= 4) { n->rm = 0; n->op = t[k] + 3; if (f == 4) n->imm = mem[p++]; else { n->imm = RD32(p); p += 4; } }
+        if (f == 5 && o16) { n->rm = 0; n->op = O_CMPW_RI; n->imm = RD16(p); p += 2; }
+        else if (f >= 4) { n->rm = 0; n->op = t[k] + 3; if (f == 4) n->imm = mem[p++]; else { n->imm = RD32(p); p += 4; } }
         else { reg = modrm(n, &p); n->op = t[k];
             if (reg) { if (f & 2) { int x = n->reg; n->reg = n->rm; n->rm = x; } }   /* RR: rm op= reg */
             else n->op += f & 2 ? 1 : 2;
@@ -295,7 +296,8 @@ void x86_call(x86 *c, uint32_t addr) {
     L_CALL_R: CALLTO(r[n->rm]) L_CALL_M: CALLTO(M32)
     L_RET: { uint32_t v = RD32(r[4]); r[4] += 4; n = v ? lookup(v) : &stop; } GO;
     L_RETN: { uint32_t v = RD32(r[4]); r[4] += 4 + n->imm; n = v ? lookup(v) : &stop; } GO;
-    L_NATIVE: natives[n->pc - lo_](c, &RD32(r[4] + 4)); goto L_RET;
+    L_NATIVE: natives[n->pc - lo_](c, &RD32(r[4] + 4)); if (c->jump) { uint32_t v = c->jump; c->jump = 0; n = lookup(v); GO; }
+        { uint32_t v = RD32(r[4]); r[4] += 4 + c->pop; c->pop = 0; n = v ? lookup(v) : &stop; } GO;
     L_LEAVE: r[4] = r[5]; r[5] = RD32(r[4]); r[4] += 4; NEXT;
     L_JMP: if (!n->to) n->to = lookup(n->imm); L_GOTO: n = n->to; GO;
     L_JMP_R: n = lookup(r[n->rm]); GO; L_JMP_M: n = lookup(M32); GO;
@@ -330,5 +332,9 @@ void x86_call(x86 *c, uint32_t addr) {
     L_FSTP_ST: c->st[(c->top + n->rm) & 7] = c->st[c->top]; POPST; NEXT;
     L_FXCH: { double v = c->st[c->top]; c->st[c->top] = c->st[(c->top + n->rm) & 7]; c->st[(c->top + n->rm) & 7] = v; } NEXT;
     L_FCHS: c->st[c->top] = -c->st[c->top]; NEXT; L_FABS: c->st[c->top] = fabs(c->st[c->top]); NEXT;
-    L_stop: if (r[4] != end_esp) die("stack not balanced at return to", addr);
+    L_stop: if (r[4] != end_esp && r[4] != end_esp + 4) die("stack not balanced at return to", addr);
 }
+
+#ifdef X86_CHECK
+uint32_t x86_length(uint32_t pc) { insn n; decode1(&n, pc); return n.next - pc; }
+#endif

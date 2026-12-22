@@ -8,6 +8,7 @@ typedef struct x86 {
     uint32_t fk, fa, fb;    /* lazy flags: kind and operands */
     xmm_t x[8];
     double st[8]; int top;  /* x87 as doubles. ponytail: no 80-bit precision; the code here only passes doubles through */
+    uint32_t jump, pop;     /* set by a native: continue at guest code `jump`; pop extra bytes on return */
     uint64_t count;         /* decoded instructions run (only with X86_COUNT) */
 } x86;
 typedef void (*x86_native)(x86 *c, uint32_t *arg);   /* arg[0] is the first stacked argument */
