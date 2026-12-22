@@ -54,7 +54,11 @@ int main(int argc, const char **argv) {
         g_win.title = @"screen scale";
         [g_win makeKeyAndOrderFront:nil];
         [[NSNotificationCenter defaultCenter] addObserverForName:NSWindowDidChangeBackingPropertiesNotification object:g_win queue:nil
-                                                      usingBlock:^(NSNotification *n) { after_change(0); }];
+                                                      usingBlock:^(NSNotification *n) {
+            NSNumber *old = n.userInfo[NSBackingPropertyOldScaleFactorKey];
+            CHECK(old.doubleValue == g_start, "previous scale %.2f", old.doubleValue);
+            after_change(0);
+        }];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
             if (_scion_ui(UI_TEST, 11, 0, 0, 0, 0) != 1) { printf("SCALE OK (the host has no test hook for screens)\n"); exit(0); }
             CHECK(g_win.backingScaleFactor == g_start, "window scale %.2f", g_win.backingScaleFactor);

@@ -4,6 +4,8 @@
 #import "internal.h"
 #include <string.h>
 
+NSString *const NSBackingPropertyOldScaleFactorKey = @"NSBackingPropertyOldScaleFactorKey";
+
 static NSMutableArray *g_windows;
 NSMutableArray *g_windows_list(void) { if (!g_windows) g_windows = [[NSMutableArray alloc] init]; return g_windows; }
 NSWindow *mw_window_by_id(uint32_t id) { for (NSWindow *w in g_windows) if ([w _mwId] == id) return w; return nil; }
@@ -123,11 +125,19 @@ static const struct { const char *sel; NSString *const *name; } g_window_notes[]
 /* geometry from the host: content view size, layout, notification */
 - (void)_mwGeometry {
     NSRect oldFrame = _frameRect;
+    CGFloat oldScale = _scale;
     if ([self _mwRefresh]) {
         [_contentView setFrame:NSMakeRect(0, 0, _contentRect.size.width, _contentRect.size.height)];
         [_contentView layoutSubtreeIfNeeded];
         [self _mwPost:NSWindowDidResizeNotification];
     } else if (!NSEqualPoints(oldFrame.origin, _frameRect.origin)) [self _mwPost:NSWindowDidMoveNotification];
+    /* WM_DPICHANGED may be preceded by resize/move at the new DPI. */
+    if (oldScale != _scale) {
+        [self _mwSetNeedsRender];
+        [_contentView _mwBackingChanged];
+        [[NSNotificationCenter defaultCenter] postNotificationName:NSWindowDidChangeBackingPropertiesNotification
+            object:self userInfo:@{NSBackingPropertyOldScaleFactorKey: @(oldScale)}];
+    }
 }
 - (void)_mwHandle:(const MwEvent *)e {
     switch (e->type) {
@@ -135,13 +145,7 @@ static const struct { const char *sel; NSString *const *name; } g_window_notes[]
         if (_isMini) { _isMini = NO; [self _mwGeometry]; [self _mwPost:NSWindowDidDeminiaturizeNotification]; break; }
         [self _mwGeometry];
         break;
-    case UI_EV_MOVE: [self _mwGeometry]; break;
-    case UI_EV_DPI: {
-        CGFloat old = _scale;
-        [self _mwGeometry];
-        if (old != _scale) { [self _mwSetNeedsRender]; [_contentView _mwBackingChanged]; [self _mwPost:NSWindowDidChangeBackingPropertiesNotification]; }
-        break;
-    }
+    case UI_EV_MOVE: case UI_EV_DPI: [self _mwGeometry]; break;
     case UI_EV_FOCUS:
         if (e->a && !_isKey) {
             _isKey = YES;

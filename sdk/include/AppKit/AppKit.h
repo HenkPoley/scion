@@ -260,6 +260,7 @@ APPKIT_EXTERN NSNotificationName const NSWindowDidBecomeKeyNotification, NSWindo
     NSWindowDidEnterFullScreenNotification, NSWindowWillExitFullScreenNotification, NSWindowDidExitFullScreenNotification,
     NSWindowDidChangeBackingPropertiesNotification, NSWindowDidChangeScreenNotification, NSWindowDidChangeOcclusionStateNotification,
     NSWindowDidExposeNotification, NSWindowDidUpdateNotification;
+APPKIT_EXTERN NSString *const NSBackingPropertyOldScaleFactorKey;
 APPKIT_EXTERN NSNotificationName const NSViewFrameDidChangeNotification, NSViewBoundsDidChangeNotification,
     NSViewGlobalFrameDidChangeNotification, NSControlTextDidChangeNotification, NSControlTextDidBeginEditingNotification,
     NSControlTextDidEndEditingNotification, NSMenuDidSendActionNotification, NSMenuWillSendActionNotification,
