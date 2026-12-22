@@ -1,5 +1,6 @@
 #include "x86i.h"
 #include <math.h>
+#include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,7 +15,7 @@ enum { CF = 1, PF = 4, ZF = 0x40, SF = 0x80, OF = 0x800 };
 #define OPS(X) \
  FORMS(X,ADD) FORMS(X,OR) FORMS(X,ADC) FORMS(X,SBB) FORMS(X,AND) FORMS(X,SUB) FORMS(X,XOR) FORMS(X,CMP) FORMS(X,TEST) FORMS(X,MOV) \
  FORMS(X,ADDB) FORMS(X,ORB) FORMS(X,ANDB) FORMS(X,SUBB) FORMS(X,XORB) FORMS(X,CMPB) FORMS(X,TESTB) FORMS(X,MOVB) \
- X(CMPW_MI) X(CMPW_RI) X(CMPW_MR) X(CMPW_RM) X(CMPW_RR) X(MOVW_MR) X(MOVW_RM) X(MOVW_MI) X(MOVW_RR) \
+ X(CMPW_MI) X(CMPW_RI) X(CMPW_MR) X(CMPW_RM) X(CMPW_RR) X(MOVW_MR) X(MOVW_RM) X(MOVW_MI) X(MOVW_RR) X(MOVW_RI) \
  X(MOVZB_R) X(MOVZB_M) X(MOVSB_R) X(MOVSB_M) X(MOVZW_R) X(MOVZW_M) X(MOVSW_R) X(MOVSW_M) \
  X(LEA) X(PUSH_R) X(PUSH_I) X(PUSH_M) X(POP_R) X(INC_R) X(DEC_R) X(INC_M) X(DEC_M) \
  X(SHL_R) X(SHR_R) X(SAR_R) X(SHL_M) X(SHR_M) X(SAR_M) X(SHLC_R) X(SHRC_R) X(SARC_R) \
@@ -28,14 +29,14 @@ enum { CF = 1, PF = 4, ZF = 0x40, SF = 0x80, OF = 0x800 };
  X(PXOR_R) X(PXOR_M) X(PAND_R) X(PAND_M) X(PANDN_R) X(PANDN_M) X(POR_R) X(POR_M) \
  X(CVTSD2SS_R) X(CVTSD2SS_M) X(CVTSS2SD_R) X(CVTSS2SD_M) X(CVTSI2SD_R) X(CVTSI2SD_M) X(CVTSI2SS_R) X(CVTSI2SS_M) \
  X(CVTTSD2SI_R) X(CVTTSD2SI_M) X(CVTTSS2SI_R) X(CVTTSS2SI_M) \
- X(FLDL) X(FLDS) X(FSTL) X(FSTPL) X(FSTS) X(FSTPS) X(FLDZ) X(FLD1) X(FILDL) X(FILDLL) X(FLD_ST) X(FSTP_ST) X(FXCH) X(FCHS) X(FABS)
+ X(FLDL) X(FLDS) X(FSTL) X(FSTPL) X(FSTS) X(FSTPS) X(FLDZ) X(FLD1) X(FILDL) X(FILDLL) X(FLD_ST) X(FSTP_ST) X(FXCH) X(FCHS) X(FABS) X(JIT) X(BAD)
 enum {
 #define X(n) O_##n,
 OPS(X)
 #undef X
 O_COUNT };
 
-typedef struct insn { const void *h; uint8_t reg, rm, base, idx, sh, cc; uint16_t op; uint32_t disp, imm, pc, next; struct insn *to; } insn;
+typedef struct insn { const void *h; uint8_t reg, rm, base, idx, sh, cc; uint16_t op; uint32_t disp, imm, pc, next, heat; struct insn *to; } insn;
 static insn *code; static uint32_t ncode, cap = 1 << 18;
 static insn **map; static uint32_t lo_, hi_;
 static x86_native *natives; static const void *const *labels;
@@ -45,7 +46,9 @@ void x86_init(uint32_t lo, uint32_t hi) {
     x86_call(0, 0);
 }
 void x86_bind(uint32_t a, x86_native fn) { natives[a - lo_] = fn; }
+static jmp_buf undecoded; static int decoding;         /* code that never runs may be data: the error waits until it runs */
 static void die(const char *what, uint32_t pc) {
+    if (decoding) longjmp(undecoded, 1);
     fprintf(stderr, "x86: %s at %#x:", what, pc);
     for (int i = 0; i < 10; i++) fprintf(stderr, " %02x", mem[pc + i]);
     fprintf(stderr, "\n"); exit(3);
@@ -70,7 +73,7 @@ static int decode1(insn *n, uint32_t pc) {           /* returns 1 when the block
     memset(n, 0, sizeof *n); n->pc = pc; n->base = n->idx = NZ; uint32_t p = pc; int o16 = 0, rep = 0, reg, end = 0;
     for (;; p++) { uint8_t b = mem[p]; if (b == 0x66) o16 = 1; else if (b == 0xf2 || b == 0xf3) rep = b; else break; }
     uint8_t b = mem[p++];
-    if (o16 && !(b == 0x0f || b == 0x89 || b == 0x8b || b == 0xc7 || b == 0x90 || b == 0x83 || b == 0x81 || b == 0x39 || b == 0x3b || b == 0x3d)) die("16-bit form", pc);
+    if (o16 && !(b == 0x0f || b == 0x89 || b == 0x8b || b == 0xc7 || b == 0x90 || b == 0x83 || b == 0x81 || b == 0x39 || b == 0x3b || b == 0x3d || (b >= 0xb8 && b <= 0xbf))) die("16-bit form", pc);
     if (b < 0x40 && (b & 7) < 6) {
         int k = b >> 3 & 7, f = b & 7; const uint16_t *t = f & 1 ? alu : alub; if (t[k] == 0xffff) die("byte op", pc);
         if (o16 && k != 7) die("16-bit alu", pc);
@@ -112,7 +115,7 @@ static int decode1(insn *n, uint32_t pc) {           /* returns 1 when the block
     case 0xaa: n->op = O_STOSB; n->cc = rep; break;
     case 0xab: n->op = O_STOSL; n->cc = rep; break;
     case 0xb0 ... 0xb7: n->op = O_MOVB_RI; n->rm = b & 7; n->imm = mem[p++]; break;
-    case 0xb8 ... 0xbf: n->op = O_MOV_RI; n->rm = b & 7; n->imm = RD32(p); p += 4; break;
+    case 0xb8 ... 0xbf: if (o16) { n->op = O_MOVW_RI; n->rm = b & 7; n->imm = RD16(p); p += 2; break; } n->op = O_MOV_RI; n->rm = b & 7; n->imm = RD32(p); p += 4; break;
     case 0xc0: case 0xd0: case 0xd2: case 0xd3: case 0xc1: case 0xd1: {
         reg = modrm(n, &p); if (b != 0xc1 && b != 0xd1 && b != 0xd3) die("byte shift", pc);
         int k = n->reg == 4 ? 0 : n->reg == 5 ? 1 : n->reg == 7 ? 2 : -1; if (k < 0) die("rotate", pc);
@@ -169,6 +172,10 @@ static int decode1(insn *n, uint32_t pc) {           /* returns 1 when the block
     }
     n->next = p; n->h = labels[n->op]; return end;
 }
+static int decode(insn *n, uint32_t pc) {
+    if (setjmp(undecoded)) { decoding = 0; memset(n, 0, sizeof *n); n->op = O_BAD; n->base = n->idx = NZ; n->pc = pc; n->h = labels[O_BAD]; return 1; }
+    decoding = 1; int end = decode1(n, pc); decoding = 0; return end;
+}
 static insn *lookup(uint32_t pc) {                   /* the decoded instruction at pc; decodes its block */
     if (pc < lo_ || pc >= hi_) die("jump outside the code", pc);
     if (map[pc - lo_]) return map[pc - lo_];
@@ -179,7 +186,7 @@ static insn *lookup(uint32_t pc) {                   /* the decoded instruction 
         if (map[pc - lo_]) { memset(n, 0, sizeof *n); n->op = O_GOTO; n->base = n->idx = NZ; n->h = labels[O_GOTO]; n->to = map[pc - lo_]; break; }
         map[pc - lo_] = n;
         if (natives[pc - lo_]) { memset(n, 0, sizeof *n); n->op = O_NATIVE; n->base = n->idx = NZ; n->h = labels[O_NATIVE]; n->pc = pc; break; }
-        int end = decode1(n, pc); pc = n->next; if (end) break;
+        int end = decode(n, pc); pc = n->next; if (end) break;
     }
     return first;
 }
@@ -202,13 +209,20 @@ static inline int cond(const x86 *c, int cc) {
 static inline int32_t toint(double v) { return v >= -2147483648.0 && v < 2147483648.0 ? (int32_t)v : INT32_MIN; }   /* as cvtt*: out of range is 0x80000000 */
 static inline uint8_t *b8(x86 *c, int r) { return (uint8_t *)&c->r[r & 3] + (r >> 2); }
 
+#ifdef __aarch64__
+#include "x86j.inc"
+#define HOT if (++n->heat == 60) translate(n);
+#else
+#define HOT ;                                        /* ponytail: all is interpreted on Intel */
+#endif
 void x86_call(x86 *c, uint32_t addr) {
     static const void *const tab[] = {
 #define X(n) &&L_##n,
     OPS(X)
 #undef X
     };
-    static insn stop; labels = tab; if (!c) return;
+    static insn stop; labels = tab;
+    if (!c) return;
     if (!stop.h) stop.h = &&L_stop, stop.base = stop.idx = NZ;
     uint32_t *r = c->r; xmm_t *x = c->x; insn *n = lookup(addr); const uint32_t end_esp = r[4];
 #ifdef X86_COUNT
@@ -226,7 +240,7 @@ void x86_call(x86 *c, uint32_t addr) {
 #define SUBF(a, b) (c->fk = F_SUB, c->fa = (a), c->fb = (b))
 #define ADDF(a, b) (c->fk = F_ADD, c->fa = (a), c->fb = (b))
 #define LOGF(v) (c->fk = F_LOG, c->fa = (v))
-#define BR(cc) if (cond(c, cc)) { if (!n->to) n->to = lookup(n->imm); n = n->to; GO; } NEXT;
+#define BR(cc) if (cond(c, cc)) { if (!n->to) n->to = lookup(n->imm); n = n->to; HOT GO; } NEXT;
     r[4] -= 4; RD32(r[4]) = 0;                       /* return address 0 ends the run */
     GO;
 /* d: lvalue, s: value */
@@ -262,7 +276,7 @@ void x86_call(x86 *c, uint32_t addr) {
     L_CMPW_MR: SUBF((uint32_t)M16 << 16, r[n->reg] << 16); NEXT;
     L_CMPW_RM: SUBF(r[n->reg] << 16, (uint32_t)M16 << 16); NEXT;
     L_CMPW_RR: SUBF(r[n->rm] << 16, r[n->reg] << 16); NEXT;
-    L_MOVW_MR: M16 = r[n->reg]; NEXT; L_MOVW_MI: M16 = n->imm; NEXT;
+    L_MOVW_MR: M16 = r[n->reg]; NEXT; L_MOVW_MI: M16 = n->imm; NEXT; L_MOVW_RI: *(uint16_t *)&r[n->rm] = n->imm; NEXT;
     L_MOVW_RM: *(uint16_t *)&r[n->reg] = M16; NEXT; L_MOVW_RR: *(uint16_t *)&r[n->rm] = r[n->reg]; NEXT;
     L_MOVZB_R: r[n->reg] = *b8(c, n->rm); NEXT; L_MOVZB_M: r[n->reg] = M8; NEXT;
     L_MOVSB_R: r[n->reg] = (int8_t)*b8(c, n->rm); NEXT; L_MOVSB_M: r[n->reg] = (int8_t)M8; NEXT;
@@ -291,17 +305,23 @@ void x86_call(x86 *c, uint32_t addr) {
     L_CDQ: r[2] = (int32_t)r[0] >> 31; NEXT; L_CWDE: r[0] = (int16_t)r[0]; NEXT;
     L_SETCC_R: *b8(c, n->rm) = cond(c, n->cc); NEXT; L_SETCC_M: M8 = cond(c, n->cc); NEXT;
     L_CMOV_R: if (cond(c, n->cc)) r[n->reg] = r[n->rm]; NEXT; L_CMOV_M: if (cond(c, n->cc)) r[n->reg] = M32; NEXT;
-    L_CALL: r[4] -= 4; RD32(r[4]) = n->next; if (!n->to) n->to = lookup(n->imm); n = n->to; GO;
+    L_CALL: r[4] -= 4; RD32(r[4]) = n->next; if (!n->to) n->to = lookup(n->imm); n = n->to; HOT GO;
 #define CALLTO(t) { uint32_t v = t; r[4] -= 4; RD32(r[4]) = n->next; n = lookup(v); } GO;
     L_CALL_R: CALLTO(r[n->rm]) L_CALL_M: CALLTO(M32)
-    L_RET: { uint32_t v = RD32(r[4]); r[4] += 4; n = v ? lookup(v) : &stop; } GO;
+    L_RET: { uint32_t v = RD32(r[4]); r[4] += 4; n = v ? lookup(v) : &stop; if (v) HOT } GO;
     L_RETN: { uint32_t v = RD32(r[4]); r[4] += 4 + n->imm; n = v ? lookup(v) : &stop; } GO;
     L_NATIVE: natives[n->pc - lo_](c, &RD32(r[4] + 4)); if (c->jump) { uint32_t v = c->jump; c->jump = 0; n = lookup(v); GO; }
         { uint32_t v = RD32(r[4]); r[4] += 4 + c->pop; c->pop = 0; n = v ? lookup(v) : &stop; } GO;
     L_LEAVE: r[4] = r[5]; r[5] = RD32(r[4]); r[4] += 4; NEXT;
-    L_JMP: if (!n->to) n->to = lookup(n->imm); L_GOTO: n = n->to; GO;
+    L_JMP: if (!n->to) n->to = lookup(n->imm); L_GOTO: n = n->to; HOT GO;
     L_JMP_R: n = lookup(r[n->rm]); GO; L_JMP_M: n = lookup(M32); GO;
     L_NOP: NEXT;
+    L_BAD: { insn t; decode1(&t, n->pc); die("unknown instruction", n->pc); }
+#ifdef __aarch64__
+    L_JIT: n = arm[n - code](c, mem); GO;            /* runs translated code up to an instruction that it leaves to this loop */
+#else
+    L_JIT: NEXT;
+#endif
 #define STR(body) { uint32_t k = n->cc ? r[1] : 1; while (k--) body if (n->cc) r[1] = 0; } NEXT;
     L_STOSL: STR({ RD32(r[7]) = r[0]; r[7] += 4; }) L_STOSB: STR({ RD8(r[7]) = r[0]; r[7]++; })
     L_MOVSL: STR({ RD32(r[7]) = RD32(r[6]); r[6] += 4; r[7] += 4; }) L_MOVSBS: STR({ RD8(r[7]) = RD8(r[6]); r[6]++; r[7]++; })

@@ -1,4 +1,4 @@
-# 32-bit Intel apps: MacSwear 1.0
+# 32-bit Intel programs: MacSwear 1.0 and LotsaSnow 1.2
 
 `oldmac.m` runs the original MacSwear 1.0 (Mac OS X 10.4, PowerPC and 32-bit Intel) on Scion's 64-bit frameworks.
 It interprets the i386 code (`x86i.c`), registers the app's classes with the 64-bit Objective-C runtime and converts
@@ -9,8 +9,25 @@ the messages between the two.
 
 It needs the OpenGL and older-AppKit changes of pull requests #155, #157 and #161. `OLDMAC_CHECK=1` lists the
 functions and methods the app names and nothing provides; `OLDMAC_TRACE=1` prints every converted message.
-It was written for this one app: no threads, exceptions, categories or static constructors in the 32-bit code.
+Not supported: threads, exceptions, categories and static constructors in the 32-bit code. The C functions and
+instructions are those that the two programs below use.
 `check.c` (build `x86i.c` with `-DX86_CHECK`) compares the length of every decoded instruction with a list of addresses.
+
+## Screen savers: LotsaSnow 1.2
+
+`wrap.sh` also takes a screen saver. `screensaver.m` has `ScreenSaverView`, `ScreenSaverDefaults` and a window with an
+Options sheet:
+
+    sh experiments/i386/wrap.sh LotsaSnow.saver LotsaSnow.app
+    bin/scion LotsaSnow.app
+
+It needs the OpenGL texture calls of this branch. Limits: the clock stays invisible, and "Snow falling on desktop" shows
+a gray background (no picture of the desktop).
+
+## Translation
+
+`x86j.inc` translates hot code to arm64; the interpreter runs the rest. `OLDMAC_NOJIT=1` turns it off and
+`OLDMAC_TRACEJIT=1` lists what it translates. Both ways must draw the same: see the speed test. On Intel all code is interpreted.
 
 ## Speed test
 

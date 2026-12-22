@@ -1,4 +1,4 @@
-/* Runs a 32-bit Intel Mac OS X app (Objective-C 1 metadata, Mac OS X 10.4 era) on the 64-bit frameworks.
+/* Runs a 32-bit Intel Mac OS X app or screen saver (Objective-C 1 metadata, Mac OS X 10.4 era) on the 64-bit frameworks.
  * The app's code is interpreted (x86i.c). Its classes are registered with the 64-bit runtime, so AppKit can create and
  * call them. A message between two of the app's own methods stays in the interpreter; a message to a framework class is
  * converted with the type encoding of the 64-bit method.
@@ -82,7 +82,7 @@ static SEL s_of(u32 p) { return p ? sel_registerName((char *)mem + p) : 0; }
 static u32 g_sel(SEL s) { if (!s) return 0; slot *q = mget(&sels, s); if (q) return q->v; u32 a = gstr(sel_getName(s)); mput(&sels, s, a); return a; }
 
 /* ---- type encodings ---- */
-typedef struct { char k; int n; } typ;               /* c s S i I q Q f d @ : p v; R: n doubles; N: n integers */
+typedef struct { char k; int n; } typ;               /* c s S i I q Q f d @ : p v; P: pointer to CGFloat; R: n doubles; N: n integers */
 typedef struct { typ ret, a[20]; int n; } sig;
 static const char *skip(const char *t) {
     while (strchr("rnNoORVA", *t) && *t) t++;
@@ -94,7 +94,7 @@ static const char *skip(const char *t) {
 static const char *ptype(const char *t, typ *o) {
     while (*t && strchr("rnNoORVA", *t)) t++;
     const char *e = skip(t); o->n = 1; o->k = *t;
-    switch (*t) { case '^': case '*': o->k = 'p'; break; case '#': o->k = '@'; break; case 'l': o->k = 'i'; break; case 'L': o->k = 'I'; break; case 'B': case 'C': o->k = 'c'; break;
+    switch (*t) { case '^': o->k = t[1] == 'd' ? 'P' : 'p'; break; case '*': o->k = 'p'; break; case '#': o->k = '@'; break; case 'l': o->k = 'i'; break; case 'L': o->k = 'I'; break; case 'B': case 'C': o->k = 'c'; break;
     case '{': { int nd = 0, ni = 0; for (const char *p = t; p < e; p++) if (*p == '=') { p++; while (p < e && *p != '{' && *p != '}') { *p == 'd' || *p == 'f' ? nd++ : ni++; p++; } p--; } else if (*p == '}' && p + 1 < e && p[1] != '{' && p[1] != '}') fail("struct type %s", t);
         if (nd && ni) fail("mixed struct %s", t); o->k = nd ? 'R' : 'N'; o->n = nd + ni; } }
     while (*e == '-' || (*e >= '0' && *e <= '9')) e++;
@@ -104,7 +104,7 @@ static sig *psig(const char *t) { sig *s = calloc(1, sizeof *s); t = ptype(t, &s
 /* `d` in a 64-bit method is CGFloat (float in 32-bit code) or a real double: these arguments are doubles */
 static int isdouble(const char *sel, int arg) {
     static const char *const t[] = { "scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:", "2timerWithTimeInterval:target:selector:userInfo:repeats:", "dateWithTimeIntervalSinceNow:", "dateWithTimeIntervalSince1970:", "dateWithTimeIntervalSinceReferenceDate:",
-        "initWithTimeIntervalSinceNow:", "addTimeInterval:", "dateByAddingTimeInterval:", "numberWithDouble:", "setDoubleValue:", "setMinValue:", "setMaxValue:", "initWithDouble:", 0 };
+        "initWithTimeIntervalSinceNow:", "addTimeInterval:", "dateByAddingTimeInterval:", "numberWithDouble:", "setDoubleValue:", "setMinValue:", "setMaxValue:", "initWithDouble:", "setAnimationTimeInterval:", 0 };
     static const struct { const char *s; int a; } m[] = { {"performSelector:withObject:afterDelay:", 4}, {"performSelector:withObject:afterDelay:inModes:", 4}, {"keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:", 5} };
     for (int i = 0; t[i]; i++) if (!strcmp(sel, t[i])) return arg == 2;
     for (int i = 0; i < 3; i++) if (!strcmp(sel, m[i].s)) return arg == m[i].a;
@@ -176,6 +176,8 @@ static int variadic(id o, SEL s, u32 *a, id *out) {
     for (int i = 0; a[i]; i++) [s == dw && (i & 1) ? k : v addObject:o_of(a[i])];
     *out = s == aw ? [(Class)o arrayWithArray:v] : s == ss ? [(Class)o setWithArray:v] : [(Class)o dictionaryWithObjects:v forKeys:k]; return 1;
 }
+@interface Pixels : NSObject { @public u32 at; } @end     /* frees the pixels with their image */
+@implementation Pixels - (void)dealloc { gfree(at); [super dealloc]; } @end
 static void message(x86 *c, id o, Class cls, u32 gsel, u32 *a, u32 sret) {   /* a: the arguments after the selector */
     ent *e = find(cls, gsel);
     if (!e) fail("the app needs it, so it cannot go on");
@@ -185,10 +187,17 @@ static void message(x86 *c, id o, Class cls, u32 gsel, u32 *a, u32 sret) {   /* 
     if (trace) fprintf(stderr, "%c[%s %s]\n", object_isClass(o) ? '+' : '-', class_getName(cls), nm);
     c->pop = sret ? 4 : 0;
     id v; if (object_isClass(o) && variadic(o, n.sel, a, &v)) { c->r[0] = h_of(v); return; }
+    static SEL planes; if (!planes) planes = @selector(initWithBitmapDataPlanes:pixelsWide:pixelsHigh:bitsPerSample:samplesPerPixel:hasAlpha:isPlanar:colorSpaceName:bytesPerRow:bitsPerPixel:);
+    unsigned char *plane[5] = { 0 }; u32 pixels = 0; double out[8]; u32 outp[8]; int nout = 0;
     L x[NI] = { (L)o, (L)n.sel }, s[8] = { 0 }; double d[8] = { 0 }; int ni = 2, nd = 0, ns = 0;
 #define PUTI(w) do { L w_ = (L)(w); if (ni < NI) x[ni++] = w_; else if (ns < 8) s[ns++] = w_; else fail("too many arguments for %s", nm); } while (0)
 #define PUTD(w) do { double w_ = (w); if (nd < 8) d[nd++] = w_; else fail("too many floating-point arguments for %s", nm); } while (0)
-    for (int i = 2; i < sg->n; i++) { typ t = sg->a[i]; switch (t.k) {
+    if (n.sel == planes) {                           /* pointers of 32 bits; and the app must reach the pixels, so they are in its memory */
+        for (int k = 0; a[0] && k < 5 && (!k || a[6]); k++) { u32 q = G(a[0] + 4 * k); plane[k] = q ? mem + q : 0; }
+        if (!plane[0] && !a[6] && (int)a[1] > 0 && (int)a[2] > 0) { if (!a[8]) a[8] = (a[1] * (a[9] ? a[9] : a[3] * a[4]) + 7) / 8; pixels = galloc(a[8] * a[2]); memset(mem + pixels, 0, a[8] * a[2]); plane[0] = mem + pixels; }
+        PUTI(plane); a++; }
+    for (int i = n.sel == planes ? 3 : 2; i < sg->n; i++) { typ t = sg->a[i]; switch (t.k) {
+        case 'P': if (*a) { if (nout == 8) fail("too many results of %s", nm); outp[nout] = *a; out[nout] = F(mem + *a); PUTI(&out[nout]); nout++; } else PUTI(0); a++; break;
         case '@': PUTI(o_of(*a++)); break; case ':': PUTI(s_of(*a++)); break; case 'p': PUTI(*a ? mem + *a : 0); a++; break;
         case 'c': PUTI((int8_t)*a++); break; case 's': PUTI((int16_t)*a++); break; case 'S': PUTI((uint16_t)*a++); break;
         case 'i': PUTI((int32_t)*a++); break; case 'I': PUTI(*a++); break;
@@ -220,8 +229,10 @@ static void message(x86 *c, id o, Class cls, u32 gsel, u32 *a, u32 sret) {   /* 
     default: { L r = ((L (*)(XT, DT, ST))n.imp)(XS, DS, SS); switch (sg->ret.k) {
         case 'v': break; case '@': c->r[0] = h_of((id)r); break; case ':': c->r[0] = g_sel((SEL)r); break; case 'c': c->r[0] = (int8_t)r; break; case 's': c->r[0] = (int16_t)r; break; case 'S': c->r[0] = (uint16_t)r; break;
         case 'i': case 'I': c->r[0] = r; break; case 'q': case 'Q': c->r[0] = narrow(r); break;
-        case 'p': c->r[0] = ptr_out(r); if (r && !c->r[0]) { if (method_getTypeEncoding(class_getInstanceMethod(cls, n.sel))[0] == '^') fail("%s returns a pointer the app cannot use", nm); c->r[0] = gstr((char *)r); } break;   /* ponytail: the copy of a C string is never freed */
+        case 'p': c->r[0] = ptr_out(r); if (r && !c->r[0]) { if (method_getTypeEncoding(class_getInstanceMethod(cls, n.sel))[0] == '^' && (uint64_t)r >> 16) fail("%s returns a pointer the app cannot use", nm); c->r[0] = (uint64_t)r >> 16 ? gstr((char *)r) : r; } break;   /* ponytail: the copy of a C string is never freed */
         default: fail("result type %c of %s", sg->ret.k, nm); } } }
+    for (int i = 0; i < nout; i++) F(mem + outp[i]) = out[i];
+    if (pixels) { if (c->r[0]) { Pixels *k = [Pixels new]; k->at = pixels; objc_setAssociatedObject(o_of(c->r[0]), &planes, k, OBJC_ASSOCIATION_RETAIN); [k release]; } else gfree(pixels); }
     if (n.sel == dealloc) h_drop(o);
 }
 #define N(f) static void n_##f(x86 *c, u32 *a)
@@ -245,7 +256,7 @@ static sig *enter(L *x, double *d, L *s) {
 #define GETI (ni < NI ? x[ni++] : ns < 8 ? s[ns++] : (fail("too many arguments"), 0))
 #define GETD (nd < 8 ? d[nd++] : (fail("too many floating-point arguments"), 0.0))
     for (int i = 2; i < sg->n; i++) { typ t = sg->a[i]; switch (t.k) {
-        case '@': a[n++] = h_of((id)GETI); break; case ':': a[n++] = g_sel((SEL)GETI); break; case 'p': { L p = GETI; a[n] = ptr_out(p); if (p && !a[n]) fail("%s gets a pointer the app cannot use", sel_getName(sel)); n++; break; }
+        case '@': a[n++] = h_of((id)GETI); break; case ':': a[n++] = g_sel((SEL)GETI); break; case 'p': case 'P': { L p = GETI; a[n] = ptr_out(p); if (p && !a[n]) fail("%s gets a pointer the app cannot use", sel_getName(sel)); n++; break; }
         case 'c': a[n++] = (int8_t)GETI; break; case 's': a[n++] = (int16_t)GETI; break; case 'S': a[n++] = (uint16_t)GETI; break; case 'i': case 'I': a[n++] = narrow(GETI); break;
         case 'f': F(&a[n]) = GETD; n++; break; case 'd': D(&a[n]) = GETD; n += 2; break;
         case 'N': for (int k = 0; k < t.n; k++) a[n++] = narrow(GETI); break;
@@ -260,7 +271,7 @@ static sig *enter(L *x, double *d, L *s) {
 static L imp_int(XP, DP, L s0, L s1, L s2, L s3, L s4, L s5, L s6, L s7) {
     L x[] = XL, s[] = { s0, s1, s2, s3, s4, s5, s6, s7 }; double d[] = { d0, d1, d2, d3, d4, d5, d6, d7 };
     sig *g = enter(x, d, s); u32 r = cpu.r[0];
-    switch (g->ret.k) { case 'v': return 0; case '@': return (L)o_of(r); case ':': return (L)s_of(r); case 'c': return (int8_t)r; case 's': return (int16_t)r; case 'S': return (uint16_t)r; case 'i': return widen(r); case 'I': return r; case 'p': return r ? (L)(mem + r) : 0; }
+    switch (g->ret.k) { case 'v': return 0; case '@': return (L)o_of(r); case ':': return (L)s_of(r); case 'c': return (int8_t)r; case 's': return (int16_t)r; case 'S': return (uint16_t)r; case 'i': return widen(r); case 'I': return r; case 'p': case 'P': return r ? (L)(mem + r) : 0; }
     fail("result type %c of %s", g->ret.k, sel_getName((SEL)x[1])); return 0;
 }
 static double imp_dbl(XP, DP, L s0, L s1, L s2, L s3, L s4, L s5, L s6, L s7) {
@@ -326,6 +337,9 @@ N(mach) { uint64_t t = mach_absolute_time(); c->r[0] = t; c->r[2] = t >> 32; }
 N(same64) { c->r[0] = a[0]; c->r[2] = a[1]; }        /* NanosecondsToAbsolute: ponytail: a 1:1 time base */
 N(zero) { c->r[0] = 0; }
 N(KLprop) { G(a[2]) = 0; c->r[0] = 0; }              /* no 'uchr' or 'KCHR' data: the app then uses the characters of the event */
+N(rand) { c->r[0] = rand(); } N(srand) { srand(a[0]); }
+N(NSLog) { NSLog(@"%@", format(o_of(a[0]), a + 1)); }
+N(one) { c->r[0] = 1; }                              /* one display */
 N(exit) { exit(a[0]); }
 static u32 nsapp_cell;
 N(NSApplicationMain) { extern int *_NSGetArgc(void); extern char ***_NSGetArgv(void); if (nsapp_cell) G(nsapp_cell) = h_of([NSApplication sharedApplication]); c->r[0] = NSApplicationMain(1, (const char **)*_NSGetArgv()); }
@@ -333,6 +347,7 @@ N(NSBeep) { NSBeep(); }
 N(NSStringFromSelector) { c->r[0] = h_of(NSStringFromSelector(s_of(a[0]))); }
 #define RECT(p) NSMakeRect(F(p), F((p) + 1), F((p) + 2), F((p) + 3))
 N(NSPointInRect) { c->r[0] = NSPointInRect(NSMakePoint(FA(0), FA(1)), RECT(a + 2)); }
+N(NSIsEmptyRect) { c->r[0] = NSIsEmptyRect(RECT(a)); }
 N(NSIntersectionRect) { NSRect r = NSIntersectionRect(RECT(a + 1), RECT(a + 5)); float *f = (float *)(mem + a[0]); f[0] = r.origin.x; f[1] = r.origin.y; f[2] = r.size.width; f[3] = r.size.height; c->r[0] = a[0]; c->pop = 4; }
 extern void glBegin(u32), glEnd(void), glBlendFunc(u32, u32), glClear(u32), glClearColor(float, float, float, float), glColor3f(float, float, float), glColorPointer(int, u32, int, const void *), glVertexPointer(int, u32, int, const void *), glDisable(u32), glEnable(u32),
     glDisableClientState(u32), glEnableClientState(u32), glDrawArrays(u32, int, int), glDrawElements(u32, int, u32, const void *), glLoadIdentity(void), glMatrixMode(u32), glMultMatrixd(const void *), glPopMatrix(void), glPushMatrix(void), glScalef(float, float, float),
@@ -342,9 +357,17 @@ N(glColorPointer) { glColorPointer(a[0], a[1], a[2], mem + a[3]); } N(glVertexPo
 N(glDisableClientState) { glDisableClientState(a[0]); } N(glEnableClientState) { glEnableClientState(a[0]); } N(glDrawArrays) { glDrawArrays(a[0], a[1], a[2]); } N(glDrawElements) { glDrawElements(a[0], a[1], a[2], mem + a[3]); }
 N(glLoadIdentity) { glLoadIdentity(); } N(glMatrixMode) { glMatrixMode(a[0]); } N(glMultMatrixd) { glMultMatrixd(mem + a[0]); } N(glPopMatrix) { glPopMatrix(); } N(glPushMatrix) { glPushMatrix(); } N(glScalef) { glScalef(FA(0), FA(1), FA(2)); }
 N(glTranslatef) { glTranslatef(FA(0), FA(1), FA(2)); } N(glVertex2f) { glVertex2f(FA(0), FA(1)); } N(glVertex3f) { glVertex3f(FA(0), FA(1), FA(2)); } N(glViewport) { glViewport(a[0], a[1], a[2], a[3]); } N(gluPerspective) { gluPerspective(DA(0), DA(2), DA(4), DA(6)); }
+extern void glBindTexture(u32, u32), glTexCoord2f(float, float), glTexEnvi(u32, u32, int), glTexParameteri(u32, u32, int), glPixelStorei(u32, int), glRotatef(float, float, float, float), glFlush(void), glPushClientAttrib(u32), glPopClientAttrib(void), glGenTextures(int, void *),
+    glDeleteTextures(int, const void *), glGetIntegerv(u32, void *), glReadPixels(int, int, int, int, u32, u32, void *), glTexImage2D(u32, int, int, int, int, int, u32, u32, const void *); extern int gluBuild2DMipmaps(u32, int, int, int, u32, u32, const void *);
+#define PA(i) (a[i] ? mem + a[i] : 0)
+N(glBindTexture) { glBindTexture(a[0], a[1]); } N(glTexCoord2f) { glTexCoord2f(FA(0), FA(1)); } N(glTexEnvi) { glTexEnvi(a[0], a[1], a[2]); } N(glTexParameteri) { glTexParameteri(a[0], a[1], a[2]); } N(glPixelStorei) { glPixelStorei(a[0], a[1]); }
+N(glRotatef) { glRotatef(FA(0), FA(1), FA(2), FA(3)); } N(glFlush) { glFlush(); } N(glPushClientAttrib) { glPushClientAttrib(a[0]); } N(glPopClientAttrib) { glPopClientAttrib(); } N(glGenTextures) { glGenTextures(a[0], PA(1)); } N(glDeleteTextures) { glDeleteTextures(a[0], PA(1)); }
+N(glGetIntegerv) { glGetIntegerv(a[0], PA(1)); } N(glReadPixels) { glReadPixels(a[0], a[1], a[2], a[3], a[4], a[5], PA(6)); } N(glTexImage2D) { glTexImage2D(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], PA(8)); } N(gluBuild2DMipmaps) { c->r[0] = gluBuild2DMipmaps(a[0], a[1], a[2], a[3], a[4], a[5], PA(6)); }
 #define E(f) { "_" #f, n_##f }
 static const struct { const char *n; x86_native f; } NAT[] = { E(cos), E(sin), E(exp), E(tan), E(floor), E(acos), E(cbrt), E(pow), E(cosf), E(sinf), E(time), E(gettimeofday), E(exit), E(NSApplicationMain), E(NSBeep), E(NSStringFromSelector), E(NSPointInRect), E(NSIntersectionRect),
     E(glBegin), E(glEnd), E(glBlendFunc), E(glClear), E(glClearColor), E(glColor3f), E(glColorPointer), E(glVertexPointer), E(glDisable), E(glEnable), E(glDisableClientState), E(glEnableClientState), E(glDrawArrays), E(glDrawElements), E(glLoadIdentity), E(glMatrixMode), E(glMultMatrixd), E(glPopMatrix), E(glPushMatrix), E(glScalef), E(glTranslatef), E(glVertex2f), E(glVertex3f), E(glViewport), E(gluPerspective),
+    E(glBindTexture), E(glTexCoord2f), E(glTexEnvi), E(glTexParameteri), E(glPixelStorei), E(glRotatef), E(glFlush), E(glPushClientAttrib), E(glPopClientAttrib), E(glGenTextures), E(glDeleteTextures), E(glGetIntegerv), E(glReadPixels), E(glTexImage2D), E(gluBuild2DMipmaps),
+    E(rand), E(srand), E(NSLog), E(NSIsEmptyRect), {"_malloc", n_new}, {"_free", n_free}, {"_CGMainDisplayID", n_one}, {"_CGDisplayIDToOpenGLDisplayMask", n_one},
     {"_glLockArraysEXT", n_zero}, {"_glUnlockArraysEXT", n_zero}, {"__Znwm", n_new}, {"__Znam", n_new}, {"__ZdlPv", n_free}, {"__ZdaPv", n_free}, {"_mach_absolute_time", n_mach}, {"_NanosecondsToAbsolute", n_same64}, {"_KLGetCurrentKeyboardLayout", n_zero}, {"_KLGetKeyboardLayoutProperty", n_KLprop}, {"_LMGetKbdType", n_zero}, {"_KeyTranslate", n_zero}, {"_UCKeyTranslate", n_zero},
     {"_SetThemeCursor", n_zero}, {"_NSShowAnimationEffect", n_zero}, {"_atexit", n_zero}, {"___keymgr_dwarf2_register_sections", n_zero}, {"_objc_msgSend", n_msgSend}, {"_objc_msgSend_fpret", n_msgSend_fpret}, {"_objc_msgSend_stret", n_msgSend_stret}, {"_objc_msgSendSuper", n_msgSendSuper} };
 static const char *stubname[4096]; static u32 stubaddr[4096]; static int nstub;
@@ -352,37 +375,46 @@ N(missing) { u32 at = G(c->r[4]) - 5, t = at + 5 + G(at + 1); for (int i = 0; i 
 
 static u32 datum(const char *n) {                    /* a variable of a framework, as a guest cell */
     u32 p = galloc(16); memset(mem + p, 0, 16);
-    static const struct { const char *n; NSString *const *v; } s[] = { {"_NSFontAttributeName", &NSFontAttributeName}, {"_NSForegroundColorAttributeName", &NSForegroundColorAttributeName}, {"_NSEventTrackingRunLoopMode", &NSEventTrackingRunLoopMode}, {"_NSModalPanelRunLoopMode", &NSModalPanelRunLoopMode}, {"_NSDefaultRunLoopMode", &NSDefaultRunLoopMode}, {"_NSDragPboard", &NSDragPboard} };
+    static const struct { const char *n; NSString *const *v; } s[] = { {"_NSFontAttributeName", &NSFontAttributeName}, {"_NSForegroundColorAttributeName", &NSForegroundColorAttributeName}, {"_NSEventTrackingRunLoopMode", &NSEventTrackingRunLoopMode}, {"_NSModalPanelRunLoopMode", &NSModalPanelRunLoopMode}, {"_NSDefaultRunLoopMode", &NSDefaultRunLoopMode}, {"_NSDragPboard", &NSDragPboard}, {"_NSCalibratedRGBColorSpace", &NSCalibratedRGBColorSpace}, {"_NSDeviceRGBColorSpace", &NSDeviceRGBColorSpace} };
     for (size_t i = 0; i < sizeof s / sizeof *s; i++) if (!strcmp(n, s[i].n)) { G(p) = h_of(*s[i].v); return p; }
     if (!strcmp(n, "_NSApp")) nsapp_cell = p; else if (strcmp(n, "_NSZeroPoint") && strcmp(n, "_NSZeroSize") && strcmp(n, "_NSZeroRect") && strcmp(n, "___gxx_personality_v0") && strcmp(n, "_errno") && strncmp(n, "_mach_init", 10) && strncmp(n, "__cthread", 9)) fprintf(stderr, "oldmac: variable %s does not exist\n", n);
     return p;
 }
-static u32 entry, allrefs, nallrefs;
+static u32 entry, allrefs, nallrefs; static int bundle;
 static void load(const char *path) {
     int fd = open(path, O_RDONLY); off_t n = fd < 0 ? -1 : lseek(fd, 0, SEEK_END); if (n < 4096) fail("cannot read %s", path); lseek(fd, 0, SEEK_SET); uint8_t *all = file = malloc(n); if (read(fd, file, n) != n) fail("cannot read %s", path); close(fd);
 #define BE(p) __builtin_bswap32(U(p))
     if (BE(file) == 0xcafebabe) { u32 k = BE(file + 4), i = 0; while (i < k && i < 16 && BE(file + 8 + 20 * i) != 7) i++; if (i == k || i == 16) fail("%s has no 32-bit Intel code", path); u32 o = BE(file + 16 + 20 * i), z = BE(file + 20 + 20 * i); if (o > n || z > n - o) fail("%s is damaged", path); file = all + o; n = z; }
     if (U(file) != 0xfeedface || U(file + 4) != 7) fail("%s has no 32-bit Intel code", path);
     mem = mmap(0, MEMSZ, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0); if (mem == MAP_FAILED) fail("no memory");
-    u32 symoff = 0, stroff = 0, indoff = 0, nc = U(file + 16), nsyms = 0; uint8_t *p = file + 28, *end = file + n;
+    u32 symoff = 0, stroff = 0, indoff = 0, nc = U(file + 16), nsyms = 0, slide = 0, rel[4] = { 0 }; uint8_t *p = file + 28, *end = file + n;
 #define CMDS for (u32 i = (p = file + 28, 0); i < nc && p + 8 <= end && U(p + 4) >= 8; i++, p += U(p + 4))
-    CMDS { if (U(p) == 1) { u32 va = U(p + 24), vs = U(p + 28), fo = U(p + 32), fs = U(p + 36); if (fo > n || fs > n - fo || va > MEMSZ / 2 || vs > MEMSZ / 2 || fs > vs) fail("%s is damaged", path); if (va >= 0x1000) { memcpy(mem + va, file + fo, fs); if (va < text_lo) text_lo = va; if (va + vs > heap) heap = va + vs; } }
-        else if (U(p) == 2) symoff = U(p + 8), nsyms = U(p + 12), stroff = U(p + 16); else if (U(p) == 0xb) indoff = U(p + 56); }
+    bundle = U(file + 12) == 8; if (bundle) slide = 0x10000;     /* a bundle starts at 0 */
+    CMDS { if (U(p) == 1) { u32 va = U(p + 24) + slide, vs = U(p + 28), fo = U(p + 32), fs = U(p + 36); if (fo > n || fs > n - fo || va > MEMSZ / 2 || vs > MEMSZ / 2 || fs > vs) fail("%s is damaged", path); if (va >= 0x1000) { memcpy(mem + va, file + fo, fs); if (va < text_lo) text_lo = va; if (va + vs > heap) heap = va + vs; } }
+        else if (U(p) == 2) symoff = U(p + 8), nsyms = U(p + 12), stroff = U(p + 16); else if (U(p) == 0xb) { indoff = U(p + 56); memcpy(rel, p + 64, 16); } }
+    if (slide) for (int k = 0; k < 4; k += 2) for (u32 i = 0; i < rel[k + 1]; i++) {      /* external relocations, then local ones */
+        if (rel[k] + 8 * i + 8 > n) fail("%s is damaged", path);
+        u32 r0 = U(file + rel[k] + 8 * i), r1 = U(file + rel[k] + 8 * i + 4), at = (r0 & 0xffffff) + slide, ty = r0 >> 31 ? r0 >> 24 & 15 : r1 >> 28;
+        if (ty) continue;                            /* the difference of two addresses, or the second half of one */
+        if (r0 >> 31 ? r0 >> 30 & 1 : r1 >> 24 & 1) fail("a relative relocation at %#x", at);
+        u32 v = slide; if (!(r0 >> 31) && r1 >> 27 & 1) { uint8_t *s = file + symoff + 12 * (r1 & 0xffffff); const char *sn = (char *)file + stroff + U(s); if ((s[4] & 0xe) == 0xe) v = U(s + 8) + slide; else if (!strcmp(sn, "___CFConstantStringClassReference")) v = 0; else fail("a pointer to %s", sn); }
+        if (at >= heap) fail("%s is damaged", path); G(at) += v; }
     text_hi = heap; heap = (heap + 0xffff) & ~0xffffu; x86_init(text_lo, text_hi); cpu.r[4] = MEMSZ - 0x1000;
     u32 mods = 0, nmods = 0, refs = 0, nrefs = 0, crefs = 0, ncrefs = 0;
     CMDS if (U(p) == 1) for (u32 k = 0; k < U(p + 48); k++) {
-        uint8_t *s = p + 56 + 68 * k; u32 a = U(s + 32), z = U(s + 36), ty = U(s + 56) & 255; char nm[17] = { 0 }; memcpy(nm, s, 16);
+        uint8_t *s = p + 56 + 68 * k; u32 a = U(s + 32) + slide, z = U(s + 36), ty = U(s + 56) & 255; char nm[17] = { 0 }; memcpy(nm, s, 16);
         if (!strcmp(nm, "__cfstring")) { cfstr = a; cfstr_end = a + z; for (u32 q = a; q < a + z; q += 16) G(q) = 0; }
         if (!strcmp(nm, "__module_info")) mods = a, nmods = z / 16; if (!strcmp(nm, "__message_refs")) refs = a, nrefs = z / 4; if (!strcmp(nm, "__cls_refs")) crefs = a, ncrefs = z / 4;
         if (!strcmp(nm, "__mod_init_func") && z) fail("static constructors are not supported");
         u32 step = ty == 8 ? U(s + 64) : ty == 6 ? 4 : 0;           /* function stubs; pointers to variables */
-        for (u32 j = 0; step && j < z / step; j++) { u32 x = U(file + indoff + 4 * (U(s + 60) + j)); if (x & 0xc0000000) continue; const char *sn = (char *)file + stroff + U(file + symoff + 12 * x);
+        for (u32 j = 0; step && j < z / step; j++) { u32 x = U(file + indoff + 4 * (U(s + 60) + j)); if (x & 0xc0000000) continue; uint8_t *sy = file + symoff + 12 * x; const char *sn = (char *)file + stroff + U(sy);
+            if ((sy[4] & 0xe) == 0xe) { u32 to = U(sy + 8) + slide; if (ty == 6) G(a + 4 * j) = to; else { mem[a + step * j] = 0xe9; G(a + step * j + 1) = to - (a + step * j + 5); } continue; }   /* the app's own */
             if (ty == 6) { G(a + 4 * j) = datum(sn); continue; }
             x86_native f = n_missing; for (size_t q = 0; q < sizeof NAT / sizeof *NAT; q++) if (!strcmp(sn, NAT[q].n)) f = NAT[q].f;
             if (f == n_missing && getenv("OLDMAC_CHECK")) printf("no function: %s\n", sn); if (nstub < 4096) stubname[nstub] = sn, stubaddr[nstub++] = a + j * step; x86_bind(a + j * step, f); }
     }
     for (u32 i = 0; i < nsyms; i++) { uint8_t *s = file + symoff + 12 * i; if ((s[4] & 0xe) == 0xe && !(s[4] & 0xe0) && !strcmp((char *)file + stroff + U(s), "_main")) entry = U(s + 8); }
-    if (!entry) fail("no main function");           /* ponytail: needs the symbol table; a stripped app would need crt1's start code */
+    if (!entry && !bundle) fail("no main function");           /* ponytail: needs the symbol table; a stripped app would need crt1's start code */
     allrefs = refs; nallrefs = nrefs; objc_setup(mods, nmods, refs, nrefs, crefs, ncrefs);
 }
 static void report(u32 refs, u32 n) {                /* OLDMAC_CHECK=1: what the app names and nothing provides */
@@ -396,6 +428,7 @@ int main(int argc, char **argv) {
     load(path ? path : [[exe stringByAppendingString:@".i386"] fileSystemRepresentation]);
     if (getenv("OLDMAC_CHECK")) { report(allrefs, nallrefs); return 0; }
     [pool release];
+    if (bundle) { extern int saver_main(void); return saver_main(); }
     u32 av = galloc(8); G(av) = gstr(argv[0]); G(av + 4) = 0; u32 a[2] = { 1, av };
     return guest(entry, 2, a);
 }
