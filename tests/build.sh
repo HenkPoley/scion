@@ -85,6 +85,7 @@ for t in status_item table_views; do prog $t objc/$t.m "$OBJC -fno-objc-arc" "$F
 for t in appkit dialogs menubar drawing autolayout coretext window_teardown screen_scale; do prog $t appkit/$t.m "$OBJC -fobjc-arc" "$FW"; done
 # a font file for the CoreText test to register (any TrueType/OpenType font fontconfig knows; skipped without one)
 f=$(fc-match -f '%{file}' 'DejaVu Sans:bold' 2>/dev/null) && case $f in *.ttf|*.otf) cp "$f" $O/font.ttf;; esac
+prog older_calls appkit/older_calls.m "$OBJC -fobjc-arc" "$FW"
 for t in gamepad keyboard; do prog $t gamepad/$t.m "$OBJC -fobjc-arc" "$FW"; done
 # Metal: Apple-compiled sample metallibs from Indium's tests (deps/indium, scripts/fetch-deps.sh), a modern-AIR metallib
 # generated here, and MSL sources compiled at run time

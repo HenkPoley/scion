@@ -52,6 +52,7 @@ menu bar, menus (Linux) x86_64     | MENUBAR OK           | 0   | DISPLAY=:89 | 
 menu bar, menus (Linux) arm64      | MENUBAR OK           | 0   | DISPLAY=:90 | menubar_arm64
 2D drawing and controls {arch}     | DRAWING OK           | 0   | - | drawing_{arch}
 2D drawing at 2x (Linux) {arch}    | DRAWING OK           | 0   | SCION_SCALE=2 | drawing_{arch}
+Calls of older apps {arch}         | OLDER CALLS OK       | 0   | - | older_calls_{arch}
 scale per screen {arch}            | SCALE OK             | 0   | - | screen_scale_{arch}
 scale of a named screen {arch}     | SCALE OK             | 0   | SCION_SCALE=1,screen=2 | screen_scale_{arch} 2
 CoreText, rich text {arch}         | CORETEXT OK          | 0   | - | coretext_{arch}
