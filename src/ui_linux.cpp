@@ -9,6 +9,7 @@
  * ponytail, not yet: per-pixel transparent windows, BMP/TIFF/GIF images. */
 #include "scion.h"
 #include "uibridge.h"
+#include "pixelcopy.h"
 #include "fontnames.h"
 #include "metal/mtlbridge.h"
 #include <SDL2/SDL.h>
@@ -1860,6 +1861,8 @@ bool ui_native_window(uint64_t sdl_window, uint32_t w, uint32_t h, const char *t
 
 /* ======================================================================= the hostcall */
 HCABI A hc_ui(A op, A a, A b, A c, A d, A e) {
+    if (op == MW_PIXEL_FILL && a) { mw_fill_pixels((const mw_pixel_fill *)a); return 1; }
+    if (op == MW_PIXEL_COPY && a) { mw_copy_opaque_pixels((const mw_pixel_copy *)a); return 1; }
     switch (op) {
     case UI_NEXT_EVENT: ui_start(); return next_event((MwEvent *)a, (int64_t)b);
     case UI_WAKE: { std::lock_guard<std::mutex> l(g_qmu); g_woken = true; } g_qcv.notify_all(); return 0;

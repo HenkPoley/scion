@@ -6,6 +6,7 @@
  * ponytail: no dashes, shadows, gradients or separable blend modes (Porter-Duff ones only, and only under the shape drawn); every edge is visited per sub-row
  * (fine for UI paths; an active-edge list if huge paths show up). */
 #import "internal.h"
+#include "../pixelcopy.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -794,7 +795,30 @@ static void with_path(CGContextRef c, void (^build)(_MWCGPath *), CGPathDrawingM
     [C(c)->_path release];
     C(c)->_path = saved;
 }
-void CGContextFillRect(CGContextRef c, CGRect r) { with_path(c, ^(_MWCGPath *p) { prect(p, &G->ctm, r); }, kCGPathFill); }
+void CGContextFillRect(CGContextRef c, CGRect r) {
+    if (!c) return;
+    _MWCGContext *x = C(c);
+    if (x->_f.bpp == 4 && !G->mask && G->alpha == 1 && G->fill[3] == 1 &&
+        G->blend == kCGBlendModeNormal && G->ctm.b == 0 && G->ctm.c == 0) {
+        CGRect d = CGRectApplyAffineTransform(r, G->ctm);
+        double l = d.origin.x, t = x->_h - d.origin.y - d.size.height;
+        double rr = l + d.size.width, bb = t + d.size.height;
+        if (fabs(l-round(l)) < 1e-6 && fabs(t-round(t)) < 1e-6 &&
+            fabs(rr-round(rr)) < 1e-6 && fabs(bb-round(bb)) < 1e-6) {
+            int x0 = (int)fmax(round(l), G->cx0), x1 = (int)fmin(round(rr), G->cx1);
+            int y0 = (int)fmax(round(t), G->cy0), y1 = (int)fmin(round(bb), G->cy1);
+            if (x0 < x1 && y0 < y1) {
+                uint8_t bytes[4] = {0, 0, 0, 255}; uint32_t pixel;
+                px_store(&x->_f, bytes, G->fill);
+                memcpy(&pixel, bytes, 4);
+                struct mw_pixel_fill fill = {(uintptr_t)(x->_data + (size_t)y0 * x->_bpr + (size_t)x0 * 4),
+                    x->_bpr, x1 - x0, y1 - y0, pixel};
+                if (ui(MW_PIXEL_FILL, U(&fill), 0, 0, 0, 0) == 1) return;
+            } else return;
+        }
+    }
+    with_path(c, ^(_MWCGPath *p) { prect(p, &G->ctm, r); }, kCGPathFill);
+}
 void CGContextFillRects(CGContextRef c, const CGRect *r, size_t n) { with_path(c, ^(_MWCGPath *p) { for (size_t i = 0; i < n; i++) prect(p, &G->ctm, r[i]); }, kCGPathFill); }
 void CGContextStrokeRect(CGContextRef c, CGRect r) { with_path(c, ^(_MWCGPath *p) { prect(p, &G->ctm, r); }, kCGPathStroke); }
 void CGContextStrokeRectWithWidth(CGContextRef c, CGRect r, CGFloat w) {
@@ -886,6 +910,28 @@ void CGContextDrawImage(CGContextRef c, CGRect r, CGImageRef img) {
     /* image pixel (u, v from the top) -> user space -> device -> pixel rows */
     CGAffineTransform m = CGAffineTransformMake(r.size.width / i->_w, 0, 0, -r.size.height / i->_h, r.origin.x, r.origin.y + r.size.height);
     m = CGAffineTransformConcat(CGAffineTransformConcat(m, G->ctm), to_pixels(x));
+    /* Opaque, pixel-aligned images can be copied directly. This is common
+       for framebuffer presentation and avoids the floating-point rasterizer. */
+    if (i->_f.bpp == 4 && x->_f.bpp == 4 && i->_f.off[3] < 0 && !i->_mask &&
+        !G->mask && G->alpha == 1 && G->blend == kCGBlendModeNormal &&
+        fabs(m.a - 1) < 1e-6 && fabs(fabs(m.d) - 1) < 1e-6 && m.b == 0 && m.c == 0 &&
+        fabs(m.tx - round(m.tx)) < 1e-6 && fabs(m.ty - round(m.ty)) < 1e-6) {
+        int ox = (int)round(m.tx), oy = (int)round(m.ty);
+        BOOL flip = m.d < 0;
+        if (flip) oy -= (int)i->_h;
+        int x0 = (int)fmax(ox, G->cx0), x1 = (int)fmin(ox + (double)i->_w, G->cx1);
+        int y0 = (int)fmax(oy, G->cy0), y1 = (int)fmin(oy + (double)i->_h, G->cy1);
+        if (x0 >= x1 || y0 >= y1) return;
+        size_t row = flip ? i->_h - 1 - (y0 - oy) : (size_t)(y0 - oy);
+        struct mw_pixel_copy copy = {
+            (uintptr_t)(i->_px + row * i->_bpr + (size_t)(x0 - ox) * 4),
+            (uintptr_t)(x->_data + (size_t)y0 * x->_bpr + (size_t)x0 * 4),
+            flip ? -(int64_t)i->_bpr : (int64_t)i->_bpr, x->_bpr, x1 - x0, y1 - y0,
+            {i->_f.off[0], i->_f.off[1], i->_f.off[2]},
+            {x->_f.off[0], x->_f.off[1], x->_f.off[2], x->_f.off[3]}
+        };
+        if (ui(MW_PIXEL_COPY, U(&copy), 0, 0, 0, 0) == 1) return;
+    }
     Paint p = {0};
     p.at = image_at; p.img = i; p.inv = CGAffineTransformInvert(m);
     p.nearest = G->interp == kCGInterpolationNone;

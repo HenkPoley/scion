@@ -4,6 +4,7 @@
  * Sound: WASAPI shared mode (float32, the system converts rate and channels), or a null sink without a device. */
 #include "scion.h"
 #include "uibridge.h"
+#include "pixelcopy.h"
 #include "fontnames.h"
 #include <set>
 #include <windowsx.h>
@@ -1454,6 +1455,14 @@ A hc_ui(A op, A a, A b, A c, A d, A e) {
     case UI_FONT_ADD: return font_add((const char *)a, (char *)b, (size_t)c);
     case UI_IMAGE_DECODE: return image_decode((const void *)a, b, (MwImage *)c);
     case UI_IMAGE_ENCODE: { float q; memcpy(&q, &c, sizeof q); return image_encode((const MwImage *)a, b, q, (uint64_t *)d); }
+    case MW_PIXEL_FILL:
+        if (!a) return 0;
+        mw_fill_pixels((const mw_pixel_fill *)a);
+        return 1;
+    case MW_PIXEL_COPY:
+        if (!a) return 0;
+        mw_copy_opaque_pixels((const mw_pixel_copy *)a);
+        return 1;
     case UI_PRESENT: return present(win_by_id((uint32_t)a), (const MwImage *)b);
     }
     return -38;
