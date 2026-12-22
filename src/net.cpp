@@ -37,6 +37,7 @@ typedef int Sock;
 #include <algorithm>
 #include <chrono>
 #include <thread>
+#include <climits>
 
 static inline A G(A x) { return g_guest_arm ? (A)arm64_translate((uint64_t)x) : x; }
 template<typename T> static T *GP(A x) { return x ? (T *)G(x) : nullptr; }
