@@ -260,12 +260,13 @@
     NSMutableArray *_rowViews;                 /* view-based: one NSTableRowView per row (index = row) */
     NSMutableDictionary *_reuse, *_nibs;       /* identifier -> unused views / registered nib */
     BOOL _viewsDirty, _laying;
+    NSInteger _editRow, _editCol;              /* the cell under the field editor, or -1 */
 }
 - (instancetype)initWithFrame:(NSRect)r {
     if ((self = [super initWithFrame:r])) {
         _cols = [[NSMutableArray alloc] init]; _sel = [[NSMutableIndexSet alloc] init];
         _rowHeight = 17; _intercellSpacing = NSMakeSize(3, 2); _allowsEmptySelection = YES; _allowsColumnSelection = NO;
-        _clickedRow = _clickedCol = -1; _anchor = -1;
+        _clickedRow = _clickedCol = -1; _anchor = -1; _editRow = _editCol = -1;
         _headerView = [[NSTableHeaderView alloc] initWithFrame:NSMakeRect(0, 0, r.size.width, 23)]; _headerView.tableView = self;
     }
     return self;
@@ -284,7 +285,10 @@
     _gridStyleMask = (NSTableViewGridLineStyle)[c decodeIntegerForKey:@"NSGridStyleMask"];
     _columnAutoresizingStyle = (NSTableViewColumnAutoresizingStyle)[c decodeIntegerForKey:@"NSColumnAutoresizingStyle"];
 }
-- (void)dealloc { [_rowViews release]; [_reuse release]; [_nibs release]; [_cols release]; [_sel release]; [_headerView release]; [_cornerView release]; [_backgroundColor release]; [_gridColor release]; [_autosaveName release]; [_sortDescriptors release]; [super dealloc]; }
+- (void)dealloc {
+    if (_editRow >= 0) for (NSView *v in self.subviews) /* the window keeps the field editor */
+        if ([v isKindOfClass:[NSTextView class]] && [(NSTextView *)v delegate] == (id)self) [(NSTextView *)v setDelegate:nil];
+    [_rowViews release]; [_reuse release]; [_nibs release]; [_cols release]; [_sel release]; [_headerView release]; [_cornerView release]; [_backgroundColor release]; [_gridColor release]; [_autosaveName release]; [_sortDescriptors release]; [super dealloc]; }
 - (BOOL)isFlipped { return YES; }
 - (BOOL)acceptsFirstResponder { return YES; }
 - (NSArray *)tableColumns { return [[_cols copy] autorelease]; }
@@ -408,8 +412,38 @@
 - (BOOL)_mwShouldSelect:(NSInteger)r { return ![_delegate respondsToSelector:@selector(tableView:shouldSelectRow:)] || [_delegate tableView:self shouldSelectRow:r]; }
 - (NSInteger)clickedRow { return _clickedRow; }
 - (NSInteger)clickedColumn { return _clickedCol; }
-- (NSInteger)editedRow { return -1; } - (NSInteger)editedColumn { return -1; }
-- (void)editColumn:(NSInteger)c row:(NSInteger)r withEvent:(NSEvent *)e select:(BOOL)s {}
+- (NSInteger)editedRow { return _editRow; } - (NSInteger)editedColumn { return _editCol; }
+/* a cell's text in the window's field editor. ponytail: only when the app asks; no double click to edit, no tab to the next cell */
+- (void)editColumn:(NSInteger)c row:(NSInteger)r withEvent:(NSEvent *)e select:(BOOL)s {
+    if (!self.window || [self _mwViewBased] || c < 0 || c >= (NSInteger)[_cols count] || r < 0 || r >= [self numberOfRows]) return;
+    [self.window makeFirstResponder:self];   /* ends an edit in progress */
+    [self scrollRowToVisible:r];
+    NSCell *cell = [self preparedCellAtColumn:c row:r];
+    NSTextView *t = (NSTextView *)[self.window fieldEditor:YES forObject:self];
+    t.delegate = nil;
+    t.frame = [self frameOfCellAtColumn:c row:r];
+    t.font = cell.font ?: [NSFont systemFontOfSize:13];
+    t.string = [self _mwText:cell.objectValue cell:cell] ?: @"";
+    t.selectedRange = s ? NSMakeRange(0, [t.string length]) : NSMakeRange([t.string length], 0);
+    t.delegate = (id)self;
+    _editRow = r; _editCol = c;
+    [self addSubview:t];
+    [self.window makeFirstResponder:t];
+}
+- (void)textDidBeginEditing:(NSNotification *)n {}
+- (void)textDidChange:(NSNotification *)n {}
+- (void)textDidEndEditing:(NSNotification *)n {
+    NSTextView *t = n.object;
+    NSInteger r = _editRow, c = _editCol;
+    if (r < 0) return;
+    NSString *v = [[t.string copy] autorelease];
+    _editRow = _editCol = -1;
+    t.delegate = nil;
+    [t removeFromSuperview];
+    if (r < [self numberOfRows] && c < (NSInteger)[_cols count] && [_dataSource respondsToSelector:@selector(tableView:setObjectValue:forTableColumn:row:)])
+        [_dataSource tableView:self setObjectValue:v forTableColumn:_cols[(NSUInteger)c] row:r];
+    self.needsDisplay = YES;
+}
 - (void)scrollRowToVisible:(NSInteger)r { if (r >= 0 && r < [self numberOfRows]) [self scrollRectToVisible:[self rectOfRow:r]]; }
 - (void)scrollColumnToVisible:(NSInteger)c { [self scrollRectToVisible:[self rectOfColumn:c]]; }
 /* cell values */
@@ -464,6 +498,9 @@
 - (CGFloat)_mwIndentForRow:(NSInteger)r column:(NSInteger)c { return 0; }
 - (void)drawRow:(NSInteger)r clipRect:(NSRect)clip {
     BOOL sel = [self isRowSelected:r] && self.window.isKeyWindow;
+    /* the palette is a dark one, but a nib can fix a light background: its text is dark then */
+    NSColor *bg = [_backgroundColor colorUsingColorSpace:[NSColorSpace sRGBColorSpace]];
+    BOOL light = ![self isRowSelected:r] && bg.alphaComponent > 0.5 && bg.redComponent + bg.greenComponent + bg.blueComponent > 1.8;
     for (NSInteger c = 0; c < (NSInteger)[_cols count]; c++) {
         NSTableColumn *col = _cols[(NSUInteger)c];
         if (col.isHidden) continue;
@@ -473,6 +510,20 @@
         fr.origin.x += ind; fr.size.width -= ind;
         NSCell *cell = [self preparedCellAtColumn:c row:r];
         id v = cell.objectValue;
+        if ([v isKindOfClass:[NSImage class]] && [cell isKindOfClass:[NSImageCell class]]) { /* placed by the cell's scaling and alignment */
+            NSImageCell *ic = (NSImageCell *)cell;
+            NSSize z = [(NSImage *)v size];
+            CGFloat k = z.width > 0 && z.height > 0 ? fmin(fr.size.width / z.width, fr.size.height / z.height) : 1;
+            if (ic.imageScaling == NSImageScaleAxesIndependently) z = fr.size;
+            else if (ic.imageScaling != NSImageScaleNone && (k < 1 || ic.imageScaling == NSImageScaleProportionallyUpOrDown)) z = NSMakeSize(z.width * k, z.height * k);
+            NSInteger a = ic.imageAlignment;   /* center, top, top left, top right, left, bottom, bottom left, bottom right, right */
+            CGFloat x = a == 2 || a == 4 || a == 6 ? 0 : a == 3 || a == 7 || a == 8 ? 1 : 0.5, y = a >= 1 && a <= 3 ? 0 : a >= 5 && a <= 7 ? 1 : 0.5;
+            NSGraphicsContext *g = [NSGraphicsContext currentContext];
+            [g saveGraphicsState]; NSRectClip(fr);
+            mw_draw_image(v, NSMakeRect(fr.origin.x + (fr.size.width - z.width) * x, fr.origin.y + (fr.size.height - z.height) * y, z.width, z.height), nil, 1);
+            [g restoreGraphicsState];
+            continue;
+        }
         if ([v isKindOfClass:[NSImage class]]) { mw_draw_image(v, NSInsetRect(fr, 1, 1), nil, 1); continue; }
         if ([cell isKindOfClass:NSClassFromString(@"NSButtonCell")]) { /* checkboxes */
             NSRect box = NSMakeRect(fr.origin.x + 2, NSMidY(fr) - 6, 12, 12);
@@ -481,7 +532,7 @@
             continue;
         }
         NSString *s = [self _mwText:v cell:cell];
-        NSColor *tc = sel ? [NSColor alternateSelectedControlTextColor] : ([cell respondsToSelector:@selector(textColor)] && [(id)cell textColor] ? [(id)cell textColor] : [NSColor controlTextColor]);
+        NSColor *tc = light ? [NSColor blackColor] : sel ? [NSColor alternateSelectedControlTextColor] : ([cell respondsToSelector:@selector(textColor)] && [(id)cell textColor] ? [(id)cell textColor] : [NSColor controlTextColor]);
         mw_draw_text_in(s, NSInsetRect(fr, 2, 0), cell.font ?: [NSFont systemFontOfSize:13], tc, cell.alignment, NSLineBreakByTruncatingTail, NO, YES);
     }
 }

@@ -465,6 +465,18 @@ static void set_size_limit(NSWindow *w, uint32_t wid, int what, NSSize s, CGFloa
 - (NSRect)convertRectFromScreen:(NSRect)r { return NSOffsetRect(r, -_contentRect.origin.x, -_contentRect.origin.y); }
 - (NSPoint)convertPointToScreen:(NSPoint)p { return NSMakePoint(p.x + _contentRect.origin.x, p.y + _contentRect.origin.y); }
 - (NSPoint)convertPointFromScreen:(NSPoint)p { return NSMakePoint(p.x - _contentRect.origin.x, p.y - _contentRect.origin.y); }
+- (NSPoint)convertBaseToScreen:(NSPoint)p { return [self convertPointToScreen:p]; }
+- (NSPoint)convertScreenToBase:(NSPoint)p { return [self convertPointFromScreen:p]; }
+/* one text view per window, lent to whatever is being edited */
+- (NSText *)fieldEditor:(BOOL)create forObject:(id)o {
+    NSTextView *t = objc_getAssociatedObject(self, "mw_field_editor");
+    if (!t && create) {
+        t = [[[NSTextView alloc] initWithFrame:NSMakeRect(0, 0, 100, 17)] autorelease];
+        t.fieldEditor = YES; t.richText = NO; t.verticallyResizable = NO;   /* stays the size of its cell */
+        objc_setAssociatedObject(self, "mw_field_editor", t, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    return (NSText *)t;
+}
 - (NSButton *)standardWindowButton:(NSWindowButton)b { return nil; }
 - (void)addChildWindow:(NSWindow *)w ordered:(NSWindowOrderingMode)o { [w orderFront:nil]; }
 - (void)removeChildWindow:(NSWindow *)w { }

@@ -1430,7 +1430,7 @@ NSNotificationName const NSTextDidBeginEditingNotification = @"NSTextDidBeginEdi
  * and a caret; clicking and dragging, typing, deleting, the arrows and copy/paste. ponytail: no input methods, no undo. */
 @implementation NSTextView {
     NSTextStorage *_storage; NSLayoutManager *_lm; NSTextContainer *_tc; NSDictionary *_typing; NSColor *_ipColor;
-    NSRange _sel; id<NSTextViewDelegate> _tvDelegate; BOOL _allowsUndo, _fieldEditor, _vres, _hres; NSSize _minSize, _maxSize, _inset;
+    NSRange _sel; id<NSTextViewDelegate> _tvDelegate; BOOL _allowsUndo, _fieldEditor, _ending, _vres, _hres; NSInteger _movement; NSSize _minSize, _maxSize, _inset;
     _MWTextLayout *_layout; NSString *_layoutText; CGFloat _layoutWidth; NSUInteger _anchor;
 }
 @synthesize allowsUndo = _allowsUndo, fieldEditor = _fieldEditor, verticallyResizable = _vres, horizontallyResizable = _hres, minSize = _minSize, maxSize = _maxSize, textContainerInset = _inset;
@@ -1557,9 +1557,13 @@ NSNotificationName const NSTextDidBeginEditingNotification = @"NSTextDidBeginEdi
     self.needsDisplay = YES; return YES;
 }
 - (BOOL)resignFirstResponder {
-    NSNotification *n = [NSNotification notificationWithName:NSTextDidEndEditingNotification object:self];
+    if (_ending) return YES;   /* the delegate takes a field editor out of its window: that resigns again */
+    _ending = YES;
+    NSNotification *n = [NSNotification notificationWithName:NSTextDidEndEditingNotification object:self userInfo:@{@"NSTextMovement": @(_movement)}];
+    _movement = 0;
     if ([(id)_tvDelegate respondsToSelector:@selector(textDidEndEditing:)]) [_tvDelegate textDidEndEditing:n];
     [[NSNotificationCenter defaultCenter] postNotification:n];
+    _ending = NO;
     self.needsDisplay = YES; return YES;
 }
 - (void)mouseDown:(NSEvent *)e {
@@ -1610,7 +1614,12 @@ NSNotificationName const NSTextDidBeginEditingNotification = @"NSTextDidBeginEdi
     [self _mwReplace:r.location == NSNotFound ? _sel : r with:t ?: @""];
 }
 - (void)insertText:(id)s { [self insertText:s replacementRange:NSMakeRange(NSNotFound, 0)]; }
-- (void)insertNewline:(id)s { if (_fieldEditor) [self.window makeFirstResponder:nil]; else [self insertText:@"\n"]; }
+- (void)insertNewline:(id)s {
+    if (!_fieldEditor) { [self insertText:@"\n"]; return; }
+    id d = _tvDelegate;
+    _movement = 0x10;   /* NSReturnTextMovement */
+    [self.window makeFirstResponder:[d isKindOfClass:[NSTableView class]] ? d : nil];
+}
 - (void)insertLineBreak:(id)s { [self insertText:@"\n"]; }
 - (void)insertNewlineIgnoringFieldEditor:(id)s { [self insertText:@"\n"]; }
 - (void)insertTab:(id)s { if (_fieldEditor) [self.window selectNextKeyView:self]; else [self insertText:@"\t"]; }
