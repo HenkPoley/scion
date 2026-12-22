@@ -215,7 +215,8 @@ typedef NS_ENUM(NSUInteger, NSImageScaling) { NSImageScaleProportionallyDown = 0
     NSImageScaleProportionallyUpOrDown };
 typedef NS_ENUM(NSUInteger, NSFocusRingType) { NSFocusRingTypeDefault = 0, NSFocusRingTypeNone = 1, NSFocusRingTypeExterior = 2 };
 typedef NS_ENUM(NSUInteger, NSWindowNumberListOptions) { NSWindowNumberListAllApplications = 1 << 0 };
-typedef NSUInteger NSDragOperation;
+typedef NS_OPTIONS(NSUInteger, NSDragOperation) { NSDragOperationNone = 0, NSDragOperationCopy = 1, NSDragOperationLink = 2, NSDragOperationGeneric = 4,
+    NSDragOperationPrivate = 8, NSDragOperationMove = 16, NSDragOperationDelete = 32, NSDragOperationEvery = NSUIntegerMax };
 typedef CGFloat NSFontWeight;
 APPKIT_EXTERN const NSFontWeight NSFontWeightUltraLight, NSFontWeightThin, NSFontWeightLight, NSFontWeightRegular, NSFontWeightMedium,
     NSFontWeightSemibold, NSFontWeightBold, NSFontWeightHeavy, NSFontWeightBlack;
@@ -343,8 +344,16 @@ APPKIT_EXTERN NSNotificationName const NSViewFrameDidChangeNotification, NSViewB
 @protocol NSControlTextEditingDelegate <NSObject> @optional - (void)controlTextDidChange:(NSNotification *)n; - (void)controlTextDidEndEditing:(NSNotification *)n; @end
 @protocol NSTextFieldDelegate <NSControlTextEditingDelegate> @end
 @protocol NSStackViewDelegate <NSObject> @end
-@protocol NSDraggingInfo <NSObject> @end
-@protocol NSDraggingDestination <NSObject> @end
+@class NSPasteboard, NSWindow, NSImage, NSText;
+@protocol NSDraggingInfo <NSObject>
+@property(readonly) NSPoint draggingLocation, draggedImageLocation; @property(readonly) NSDragOperation draggingSourceOperationMask;
+@property(readonly) NSPasteboard *draggingPasteboard; @property(readonly) id draggingSource; @property(readonly) NSWindow *draggingDestinationWindow;
+@property(readonly) NSImage *draggedImage; @property(readonly) NSInteger draggingSequenceNumber;
+@end
+@protocol NSDraggingDestination <NSObject> @optional
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)s; - (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)s; - (void)draggingExited:(id<NSDraggingInfo>)s;
+- (BOOL)prepareForDragOperation:(id<NSDraggingInfo>)s; - (BOOL)performDragOperation:(id<NSDraggingInfo>)s; - (void)concludeDragOperation:(id<NSDraggingInfo>)s;
+@end
 
 /* ============================================================================================ NSResponder */
 @interface NSResponder : NSObject
@@ -536,6 +545,7 @@ APPKIT_EXTERN NSNotificationName const NSViewFrameDidChangeNotification, NSViewB
 - (void)cacheDisplayInRect:(NSRect)r toBitmapImageRep:(NSBitmapImageRep *)b;
 - (instancetype)animator;
 - (void)registerForDraggedTypes:(NSArray *)t; - (void)unregisterDraggedTypes;
+- (void)dragImage:(NSImage *)i at:(NSPoint)p offset:(NSSize)o event:(NSEvent *)e pasteboard:(NSPasteboard *)pb source:(id)s slideBack:(BOOL)b;
 @end
 
 /* ============================================================================================ NSWindow */
@@ -627,6 +637,8 @@ APPKIT_EXTERN NSNotificationName const NSViewFrameDidChangeNotification, NSViewB
 - (void)beginSheet:(NSWindow *)w completionHandler:(void (^ _Nullable)(NSModalResponse r))h;
 - (void)beginCriticalSheet:(NSWindow *)w completionHandler:(void (^ _Nullable)(NSModalResponse r))h;
 - (void)endSheet:(NSWindow *)w; - (void)endSheet:(NSWindow *)w returnCode:(NSModalResponse)r;
+- (nullable NSText *)fieldEditor:(BOOL)create forObject:(nullable id)o;
+- (NSPoint)convertBaseToScreen:(NSPoint)p; - (NSPoint)convertScreenToBase:(NSPoint)p;
 - (void)selectNextKeyView:(nullable id)s; - (void)selectPreviousKeyView:(nullable id)s; - (void)recalculateKeyViewLoop;
 - (void)setDynamicDepthLimit:(BOOL)f;
 - (void)registerForDraggedTypes:(NSArray *)t;
@@ -736,6 +748,8 @@ APPKIT_EXTERN NSNotificationName const NSViewFrameDidChangeNotification, NSViewB
 - (nullable NSWindow *)windowWithWindowNumber:(NSInteger)n;
 - (void)updateWindows; - (void)setWindowsNeedUpdate:(BOOL)f;
 - (void)miniaturizeAll:(nullable id)s; - (void)arrangeInFront:(nullable id)s;
+- (void)beginSheet:(NSWindow *)s modalForWindow:(nullable NSWindow *)w modalDelegate:(nullable id)d didEndSelector:(nullable SEL)e contextInfo:(nullable void *)c;
+- (void)endSheet:(NSWindow *)s; - (void)endSheet:(NSWindow *)s returnCode:(NSInteger)r;
 - (NSModalResponse)runModalForWindow:(NSWindow *)w; - (void)stopModal; - (void)stopModalWithCode:(NSModalResponse)c; - (void)abortModal;
 - (NSInteger)requestUserAttention:(NSRequestUserAttentionType)t; - (void)cancelUserAttentionRequest:(NSInteger)r;
 - (void)orderFrontStandardAboutPanel:(nullable id)s; - (void)orderFrontStandardAboutPanelWithOptions:(NSDictionary *)o; - (void)orderFrontCharacterPalette:(nullable id)s;
@@ -991,6 +1005,7 @@ APPKIT_EXTERN NSString *const NSImageCompressionFactor;
 - (NSData *)TIFFRepresentation;
 - (void)lockFocus; - (void)unlockFocus;
 - (void)drawInRect:(NSRect)r; - (void)drawAtPoint:(NSPoint)p fromRect:(NSRect)f operation:(NSCompositingOperation)o fraction:(CGFloat)a;
+- (void)compositeToPoint:(NSPoint)p operation:(NSCompositingOperation)o; - (void)compositeToPoint:(NSPoint)p fromRect:(NSRect)f operation:(NSCompositingOperation)o;
 - (void)drawInRect:(NSRect)r fromRect:(NSRect)f operation:(NSCompositingOperation)o fraction:(CGFloat)a;
 @end
 @interface NSAppearance : NSObject
@@ -1936,6 +1951,7 @@ typedef NS_ENUM(NSInteger, NSBackgroundStyle) { NSBackgroundStyleNormal = 0, NSB
 - (void)selectRow:(NSInteger)r byExtendingSelection:(BOOL)e; - (void)deselectRow:(NSInteger)r; - (void)deselectAll:(nullable id)s; - (void)selectAll:(nullable id)s;
 - (void)selectColumnIndexes:(NSIndexSet *)i byExtendingSelection:(BOOL)e; - (void)deselectColumn:(NSInteger)c;
 - (void)editColumn:(NSInteger)c row:(NSInteger)r withEvent:(nullable NSEvent *)e select:(BOOL)s;
+- (void)textDidBeginEditing:(NSNotification *)n; - (void)textDidChange:(NSNotification *)n; - (void)textDidEndEditing:(NSNotification *)n;
 - (void)scrollRowToVisible:(NSInteger)r; - (void)scrollColumnToVisible:(NSInteger)c;
 - (NSCell *)preparedCellAtColumn:(NSInteger)c row:(NSInteger)r;
 - (void)drawRow:(NSInteger)r clipRect:(NSRect)clip; - (void)drawBackgroundInClipRect:(NSRect)c; - (void)highlightSelectionInClipRect:(NSRect)c; - (void)drawGridInClipRect:(NSRect)c;

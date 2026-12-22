@@ -397,7 +397,7 @@ NSView *mw_nib_init_view(NSView *self, NSCoder *c) {
 - (void)_mwDecodeNib:(NSCoder *)c {
     NSClipView *clip = [c decodeObjectForKey:@"NSContentView"];
     [super _mwDecodeNib:c];   /* subviews include the clip view and the scrollers */
-    for (NSView *v in [[self.subviews copy] autorelease]) [v removeFromSuperview];
+    for (NSView *v in [[self.subviews copy] autorelease]) if (v != self.contentView) [v removeFromSuperview];   /* ours stays: the document goes there */
     uint32_t sf = (uint32_t)[c decodeInt64ForKey:@"NSsFlags"];
     self.hasVerticalScroller = (sf & 0x10) != 0;
     self.hasHorizontalScroller = (sf & 0x20) != 0;

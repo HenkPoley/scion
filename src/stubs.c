@@ -286,6 +286,9 @@ const void *kTISPropertyInputSourceID = "TISPropertyInputSourceID";
 const void *kTISPropertyLocalizedName = "TISPropertyLocalizedName";
 int UCKeyTranslate(const void *layout, uint16_t code, uint16_t action, uint32_t mods, uint32_t kbd, uint32_t opts, uint32_t *dead, unsigned long max, unsigned long *len, uint16_t *out) { if (len) *len = 0; return -50; }
 uint8_t LMGetKbdType(void) { return 0; }
+/* CoreServices' UnsignedWide {lo, hi} travels as one 64-bit register; mach time is in ns here (mach_timebase_info 1/1) */
+uint64_t NanosecondsToAbsolute(uint64_t ns) { return ns; }
+uint64_t AbsoluteToNanoseconds(uint64_t t) { return t; }
 
 /* ---------------- Launch Services: no login items, no default handlers ---------------- */
 const void *kLSSharedFileListSessionLoginItems = "com.apple.LSSharedFileList.SessionLoginItems";

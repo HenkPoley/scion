@@ -11,6 +11,7 @@ extern void (*mw_defaults_change_hook)(NSString *key, BOOL did);
 /* ======================================================================= constants and functions */
 NSPasteboardName const NSPasteboardNameGeneral = @"Apple CFPasteboard general", NSPasteboardNameFont = @"Apple CFPasteboard font",
     NSPasteboardNameRuler = @"Apple CFPasteboard ruler", NSPasteboardNameFind = @"Apple CFPasteboard find", NSPasteboardNameDrag = @"Apple CFPasteboard drag";
+NSString *const NSDragPboard = @"Apple CFPasteboard drag";   /* its name before macOS 10.13 */
 NSString *const NSPasteboardURLReadingFileURLsOnlyKey = @"NSPasteboardURLReadingFileURLsOnlyKey",
     *const NSPasteboardURLReadingContentsConformToTypesKey = @"NSPasteboardURLReadingContentsConformToTypesKey";
 NSImageName const NSImageNameStopProgressTemplate = @"NSStopProgressTemplate", NSImageNameStopProgressFreestandingTemplate = @"NSStopProgressFreestandingTemplate",
@@ -27,6 +28,10 @@ NSString *const NSObservedObjectKey = @"NSObservedObject", *const NSObservedKeyP
 NSString *const NSValueTransformerBindingOption = @"NSValueTransformer", *const NSValueTransformerNameBindingOption = @"NSValueTransformerName",
     *const NSContinuouslyUpdatesValueBindingOption = @"NSContinuouslyUpdatesValue", *const NSNullPlaceholderBindingOption = @"NSNullPlaceholder",
     *const NSValueBinding = @"value", *const NSEnabledBinding = @"enabled", *const NSHiddenBinding = @"hidden", *const NSTitleBinding = @"title";
+/* ponytail: no puff of smoke; the delegate hears that it ended */
+void NSShowAnimationEffect(NSUInteger effect, NSPoint center, NSSize size, id delegate, SEL didEnd, void *context) {
+    if (delegate && didEnd) ((void (*)(id, SEL, void *))objc_msgSend)(delegate, didEnd, context);
+}
 void NSFrameRectWithWidthUsingOperation(NSRect r, CGFloat w, NSCompositingOperation op) { NSFrameRectWithWidth(r, w); }
 void NSRectFillListWithColors(const NSRect *r, NSColor *const *c, NSInteger n) { for (NSInteger i = 0; i < n; i++) { [c[i] set]; NSRectFill(r[i]); } }
 void NSRectFillListWithColorsUsingOperation(const NSRect *r, NSColor *const *c, NSInteger n, NSCompositingOperation op) { NSRectFillListWithColors(r, c, n); }
@@ -389,8 +394,35 @@ static void defaults_changed(NSString *k, BOOL did) {   /* observers of values.<
 - (NSCharacterSet *)coveredCharacterSet { return [(id)CTFontCopyCharacterSet((CTFontRef)self) autorelease]; }
 @end
 @implementation NSApplication (MWDocuments) - (NSArray *)orderedDocuments { id dc = mw_document_controller_if_any(); return dc ? [dc documents] : @[]; } @end
+/* the drag, find... pasteboards: data of any type, apart from the system's clipboard. ponytail: only within this process, no lazy owner */
+@interface _MWNamedPasteboard : NSPasteboard { NSMutableArray *_order; NSMutableDictionary *_data; NSInteger _count; } @end
+@implementation _MWNamedPasteboard
+- (instancetype)init { if ((self = [super init])) { _order = [[NSMutableArray alloc] init]; _data = [[NSMutableDictionary alloc] init]; } return self; }
+- (void)dealloc { [_order release]; [_data release]; [super dealloc]; }
+- (NSArray *)types { return [[_order copy] autorelease]; }
+- (NSInteger)changeCount { return _count; }
+- (NSInteger)clearContents { [_order removeAllObjects]; [_data removeAllObjects]; return ++_count; }
+- (NSInteger)declareTypes:(NSArray *)t owner:(id)o { [self clearContents]; [_order addObjectsFromArray:t]; return _count; }
+- (BOOL)setData:(NSData *)d forType:(NSPasteboardType)t {
+    if (!t) return NO;
+    if (![_order containsObject:t]) [_order addObject:t];
+    if (d) [_data setObject:d forKey:t]; else [_data removeObjectForKey:t];
+    return YES;
+}
+- (BOOL)setString:(NSString *)s forType:(NSPasteboardType)t { return [self setData:[s dataUsingEncoding:NSUTF8StringEncoding] forType:t]; }
+- (NSData *)dataForType:(NSPasteboardType)t { return t ? [_data objectForKey:t] : nil; }
+- (NSString *)stringForType:(NSPasteboardType)t { NSData *d = [self dataForType:t]; return d ? [[[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding] autorelease] : nil; }
+- (NSPasteboardType)availableTypeFromArray:(NSArray *)a { for (NSString *t in a) if ([_order containsObject:t]) return t; return nil; }
+@end
 @implementation NSPasteboard (MWMore)
-+ (NSPasteboard *)pasteboardWithName:(NSPasteboardName)n { return [NSPasteboard generalPasteboard]; }   /* ponytail: one pasteboard (the Windows clipboard) */
++ (NSPasteboard *)pasteboardWithName:(NSPasteboardName)n {
+    if (!n || [n isEqualToString:NSPasteboardNameGeneral]) return [NSPasteboard generalPasteboard];
+    static NSMutableDictionary *named;
+    if (!named) named = [[NSMutableDictionary alloc] init];
+    NSPasteboard *p = [named objectForKey:n];
+    if (!p) { p = [[[_MWNamedPasteboard alloc] init] autorelease]; [named setObject:p forKey:n]; }
+    return p;
+}
 - (id)propertyListForType:(NSPasteboardType)t { NSData *d = [self dataForType:t]; return d ? [NSPropertyListSerialization propertyListWithData:d options:0 format:NULL error:NULL] : nil; }
 - (BOOL)setPropertyList:(id)p forType:(NSPasteboardType)t { NSData *d = [NSPropertyListSerialization dataWithPropertyList:p format:NSPropertyListXMLFormat_v1_0 options:0 error:NULL]; return d && [self setData:d forType:t]; }
 @end
@@ -443,6 +475,13 @@ static void defaults_changed(NSString *k, BOOL did) {   /* observers of values.<
     } @catch (NSException *e) {}
 }
 - (void)observeValueForKeyPath:(NSString *)p ofObject:(id)o change:(NSDictionary *)c context:(void *)ctx { [self _mwApply]; }
+/* what the user chose goes to the bound object, before the control sends its action. ponytail: only pop-up buttons call this */
+- (void)_mwStore:(id)v {
+    NSValueTransformer *t = options[NSValueTransformerBindingOption];
+    if (!t && options[NSValueTransformerNameBindingOption]) t = [NSValueTransformer valueTransformerForName:options[NSValueTransformerNameBindingOption]];
+    if (t && ![[t class] allowsReverseTransformation]) return;
+    @try { [observed setValue:t ? [t reverseTransformedValue:v] : v forKeyPath:keyPath]; } @catch (NSException *e) { NSLog(@"binding %@: %@", binding, e); }
+}
 @end
 @implementation NSObject (NSKeyValueBindingCreation)
 + (void)exposeBinding:(NSString *)b {}
@@ -464,6 +503,7 @@ static void defaults_changed(NSString *k, BOOL did) {   /* observers of values.<
     return bi ? @{NSObservedObjectKey: bi->observed, NSObservedKeyPathKey: bi->keyPath, NSOptionsKey: bi->options ?: @{}} : nil;
 }
 @end
+void mw_store_binding(id o, NSString *b, id v) { NSDictionary *d = objc_getAssociatedObject(o, "mw_bindings"); [(_MWBinding *)d[b] _mwStore:v]; }
 @implementation NSWindow (MWTabbing)
 - (void)setUserInterfaceItemIdentifier:(NSString *)i { objc_setAssociatedObject(self, "mw_uiid", i, OBJC_ASSOCIATION_COPY); } - (NSString *)userInterfaceItemIdentifier { return objc_getAssociatedObject(self, "mw_uiid"); }
 @end
@@ -769,6 +809,57 @@ static NSData *wav_decode(NSData *d, int *rate, int *channels) {
         else [container addSubview:toVC.view];
     }
     if (h) h();
+}
+@end
+/* ======================================================================= drags within a window */
+@interface _MWDrag : NSObject <NSDraggingInfo> @property(assign) NSPoint draggingLocation, draggedImageLocation; @property NSDragOperation draggingSourceOperationMask;
+@property(retain) NSPasteboard *draggingPasteboard; @property(retain) id draggingSource; @property(retain) NSWindow *draggingDestinationWindow; @property(retain) NSImage *draggedImage; @property NSInteger draggingSequenceNumber; @end
+@implementation _MWDrag
+- (void)dealloc { [_draggingPasteboard release]; [_draggingSource release]; [_draggingDestinationWindow release]; [_draggedImage release]; [super dealloc]; }
+@end
+@interface NSObject (MWDragSource) - (NSUInteger)draggingSourceOperationMaskForLocal:(BOOL)l; - (void)draggedImage:(NSImage *)i beganAt:(NSPoint)p;
+- (void)draggedImage:(NSImage *)i movedTo:(NSPoint)p; - (void)draggedImage:(NSImage *)i endedAt:(NSPoint)p operation:(NSDragOperation)o; @end
+/* ponytail: only views of the source's own window are targets, and the image does not follow the pointer */
+@implementation NSView (MWDragging)
+- (void)dragImage:(NSImage *)i at:(NSPoint)p offset:(NSSize)o event:(NSEvent *)e pasteboard:(NSPasteboard *)pb source:(id)s slideBack:(BOOL)b {
+    NSWindow *w = [[self.window retain] autorelease];
+    if (!w) return;
+    static NSInteger number;
+    _MWDrag *d = [[[_MWDrag alloc] init] autorelease];
+    d.draggingPasteboard = pb; d.draggingSource = s; d.draggingDestinationWindow = w; d.draggedImage = i; d.draggingSequenceNumber = ++number;
+    d.draggingSourceOperationMask = [s respondsToSelector:@selector(draggingSourceOperationMaskForLocal:)] ? [s draggingSourceOperationMaskForLocal:YES] : NSDragOperationEvery;
+    NSPoint at = [self convertPoint:p toView:nil], from = e.locationInWindow;
+    if ([s respondsToSelector:@selector(draggedImage:beganAt:)]) [s draggedImage:i beganAt:[w convertPointToScreen:at]];
+    NSView *over = nil;
+    NSDragOperation op = NSDragOperationNone;
+    for (BOOL up = NO; !up;) {
+        void *pool = objc_autoreleasePoolPush();
+        NSEvent *m = [NSApp nextEventMatchingMask:NSEventMaskLeftMouseDragged | NSEventMaskLeftMouseUp untilDate:[NSDate distantFuture] inMode:NSEventTrackingRunLoopMode dequeue:YES];
+        up = !m || m.type == NSEventTypeLeftMouseUp;
+        if (m) {
+            NSPoint l = m.locationInWindow;
+            d.draggingLocation = l; d.draggedImageLocation = NSMakePoint(at.x + l.x - from.x, at.y + l.y - from.y);
+            if ([s respondsToSelector:@selector(draggedImage:movedTo:)]) [s draggedImage:i movedTo:[w convertPointToScreen:d.draggedImageLocation]];
+        }
+        NSView *v = m ? [w.contentView hitTest:d.draggingLocation] : nil;
+        while (v && ![pb availableTypeFromArray:objc_getAssociatedObject(v, "mw_drag_types") ?: @[]]) v = v.superview;
+        if (v != over) {
+            if ([over respondsToSelector:@selector(draggingExited:)]) [(id)over draggingExited:d];
+            [over release]; over = [v retain];
+            op = [over respondsToSelector:@selector(draggingEntered:)] ? [(id)over draggingEntered:d] : NSDragOperationNone;
+        }
+        if ([over respondsToSelector:@selector(draggingUpdated:)]) op = [(id)over draggingUpdated:d];
+        objc_autoreleasePoolPop(pool);
+    }
+    op &= d.draggingSourceOperationMask;
+    if (over && op) {
+        BOOL ok = ![over respondsToSelector:@selector(prepareForDragOperation:)] || [(id)over prepareForDragOperation:d];
+        ok = ok && [over respondsToSelector:@selector(performDragOperation:)] && [(id)over performDragOperation:d];
+        if (!ok) op = NSDragOperationNone;
+        else if ([over respondsToSelector:@selector(concludeDragOperation:)]) [(id)over concludeDragOperation:d];
+    } else if ([over respondsToSelector:@selector(draggingExited:)]) [(id)over draggingExited:d];
+    [over release];
+    if ([s respondsToSelector:@selector(draggedImage:endedAt:operation:)]) [s draggedImage:i endedAt:[w convertPointToScreen:d.draggedImageLocation] operation:op];
 }
 @end
 @implementation NSLayoutConstraint (MWAnimator) - (instancetype)animator { return self; } @end
