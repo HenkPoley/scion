@@ -157,6 +157,8 @@ void mw_menu_mark_dirty(void) { g_dirty = YES; }
 /* validation, as AppKit does it before showing a menu or running a key equivalent */
 static BOOL item_valid(NSMenuItem *i, NSMenu *m) {
     if (!m.autoenablesItems) return i.enabled;
+    /* the items of a pop-up button need no action: the button sends its own. Old nibs archive AppKit's internal one */
+    if (objc_getAssociatedObject(m, "mw_popup") && (!i.action || i.action == @selector(_popUpItemAction:))) return i.enabled;
     if (!i.action) return i.submenu != nil || (i.enabled && !i.isSeparatorItem && i.view);
     id t = [NSApp targetForAction:i.action to:i.target from:i];
     if (!t) return NO;

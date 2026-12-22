@@ -54,6 +54,19 @@ static BOOL nib_scroll_view(void) {
     return s.documentView == doc && [doc isDescendantOf:s];
 }
 
+/* the items of a pop-up button stay enabled without an action, and with the internal one that old nibs archive */
+static void popups(void) {
+    NSPopUpButton *b = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 80, 22) pullsDown:NO];
+    [b addItemsWithTitles:@[@"One", @"Two", @"Three"]];
+    [b itemAtIndex:1].action = NSSelectorFromString(@"_popUpItemAction:"); [b itemAtIndex:2].enabled = NO;
+    [b.menu update];
+    CHECK([b itemAtIndex:0].enabled && [b itemAtIndex:1].enabled && ![b itemAtIndex:2].enabled, "a pop-up button's items keep their state");
+    NSMenu *m = [[NSMenu alloc] initWithTitle:@"m"]; [m addItemWithTitle:@"x" action:NULL keyEquivalent:@""]; [m update];
+    CHECK(![m itemAtIndex:0].enabled, "an item without an action is disabled in other menus");
+    NSMenu *n = [[NSMenu alloc] initWithTitle:@"n"]; [n addItemWithTitle:@"x" action:NULL keyEquivalent:@""]; b.menu = n; [n update];
+    CHECK([n itemAtIndex:0].enabled, "a menu given to a pop-up button");
+}
+
 @interface Table : NSTableView { @public int ended, movement; } @end
 @implementation Table
 - (void)textDidEndEditing:(NSNotification *)n { ended++; movement = [n.userInfo[@"NSTextMovement"] intValue]; [super textDidEndEditing:n]; }
@@ -165,7 +178,7 @@ int main(void) {
         NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 200, 100) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
         [w makeKeyAndOrderFront:nil];
         CHECK(nib_scroll_view(), "a nib's scroll view shows its document");
-        images(); editing(w); abandoned(w); sheets(w); drags(w);
+        images(); popups(); editing(w); abandoned(w); sheets(w); drags(w);
         printf(fails ? "OLDER CALLS FAIL (%d)\n" : "OLDER CALLS OK\n", fails);
     }
     return fails != 0;

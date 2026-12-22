@@ -1211,10 +1211,11 @@ SET_OBJ(TrackFillColor, _trackFillColor, NSColor *)
 @end
 
 @implementation NSPopUpButton
-- (instancetype)initWithFrame:(NSRect)r pullsDown:(BOOL)f { if ((self = [super initWithFrame:r])) { _pullsDown = f; _autoenablesItems = YES; _menu = [[NSMenu alloc] init]; objc_setAssociatedObject(self, "mw_sel", @(-1), 1); } return self; }
+- (instancetype)initWithFrame:(NSRect)r pullsDown:(BOOL)f { if ((self = [super initWithFrame:r])) { _pullsDown = f; _autoenablesItems = YES; self.menu = [[[NSMenu alloc] init] autorelease]; objc_setAssociatedObject(self, "mw_sel", @(-1), 1); } return self; }
 - (instancetype)initWithFrame:(NSRect)r { return [self initWithFrame:r pullsDown:NO]; }
 + (instancetype)popUpButtonWithMenu:(NSMenu *)m target:(id)t action:(SEL)a { NSPopUpButton *b = [[[self alloc] initWithFrame:NSZeroRect pullsDown:NO] autorelease]; b.menu = m; b.target = t; b.action = a; if (m.numberOfItems) [b selectItemAtIndex:0]; [b sizeToFit]; return b; }
 + (instancetype)pullDownButtonWithTitle:(NSString *)t menu:(NSMenu *)m { NSPopUpButton *b = [[[self alloc] initWithFrame:NSZeroRect pullsDown:YES] autorelease]; b.menu = m; b.title = t; [b sizeToFit]; return b; }
+- (void)setMenu:(NSMenu *)m { if (m == _menu) return; [_menu release]; _menu = [m retain]; if (m) objc_setAssociatedObject(m, "mw_popup", @YES, 1); }   /* item_valid in menu.m */
 - (void)dealloc { [_menu release]; [super dealloc]; }
 - (NSInteger)_sel { return [objc_getAssociatedObject(self, "mw_sel") integerValue]; }
 - (NSInteger)numberOfItems { return _menu.numberOfItems; }
@@ -1260,7 +1261,7 @@ SET_OBJ(TrackFillColor, _trackFillColor, NSColor *)
     self.highlighted = NO;
     if (!i || !i.enabled) return;
     if (!_pullsDown) [self selectItem:i];
-    if (i.action) [NSApp sendAction:i.action to:i.target from:i];
+    if (i.action && i.action != @selector(_popUpItemAction:)) [NSApp sendAction:i.action to:i.target from:i];
     [self sendAction:self.action to:self.target];
 }
 - (void)mouseUp:(NSEvent *)e { }
