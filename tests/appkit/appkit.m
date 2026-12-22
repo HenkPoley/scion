@@ -92,9 +92,10 @@ static CVReturn tick(CVDisplayLinkRef l, const CVTimeStamp *n, const CVTimeStamp
     _view.delegate = _view;
     _view.depthStencilPixelFormat = MTLPixelFormatDepth32Float;
     _win.contentView = _view;
-    [_win makeFirstResponder:_view];
+    _win.initialFirstResponder = _view;
     [_win center];
     [_win makeKeyAndOrderFront:nil];
+    CHECK(_win.firstResponder == _view, "the initial view has keyboard focus");
     CHECK(NSEqualSizes(_view.frame.size, NSMakeSize(400, 300)), "contentView 400x300 (is %gx%g)", _view.frame.size.width, _view.frame.size.height);
     CHECK([NSScreen mainScreen] && [NSScreen mainScreen].frame.size.width > 0, "NSScreen %gx%g scale %g", [NSScreen mainScreen].frame.size.width,
           [NSScreen mainScreen].frame.size.height, [NSScreen mainScreen].backingScaleFactor);

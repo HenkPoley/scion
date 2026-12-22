@@ -314,6 +314,13 @@ static void bar_click(Win *w, int t);
 static int want_mb(Win *w);
 static void set_mb(Win *w, bool resize);
 static void apply_limits(Win *w);
+/* a titled window's top, y (its menu bar's), not above the top of its screen: its title bar must be reachable */
+static int reachable_top(uint32_t style, int x, int y, int w) {
+    SDL_Rect row{x, y, std::max(1, w), 1}, u;
+    int i = SDL_GetRectDisplayIndex(&row);
+    if (!(style & UI_STYLE_TITLED) || i < 0 || SDL_GetDisplayUsableBounds(i, &u)) return y;
+    return std::max(y, u.y);
+}
 static void place_content(Win *w);
 static void check_dpi(Win *w);
 static A menu_set(const MwMenuItem *items, A n);
@@ -566,7 +573,7 @@ static A ui_thread_op(Req *q) {
         SDL_Rect want{center ? 0 : d->x, center ? 0 : d->y, std::max(1, d->w), std::max(1, d->h)};
         w->dpi = screen_dpi(center ? 0 : std::max(0, SDL_GetRectDisplayIndex(&want)));
         w->mb = want_mb(w);
-        int x = center ? (int)SDL_WINDOWPOS_CENTERED : d->x, y = center ? (int)SDL_WINDOWPOS_CENTERED : d->y - w->mb;
+        int x = center ? (int)SDL_WINDOWPOS_CENTERED : d->x, y = center ? (int)SDL_WINDOWPOS_CENTERED : reachable_top(d->style, d->x, d->y - w->mb, d->w);
         SDL_Window *sw = SDL_CreateWindow(d->title ? d->title : "", x, y, d->w > 0 ? d->w : 1, (d->h > 0 ? d->h : 1) + w->mb, fl);
         if (!sw) { TRACE("SDL_CreateWindow: %s\n", SDL_GetError()); delete w; return 0; }
         w->sw = sw;
@@ -1199,7 +1206,7 @@ static void set_mb(Win *w, bool resize) {
     int x, y, cw, ch;
     SDL_GetWindowPosition(w->sw, &x, &y); SDL_GetWindowSize(w->sw, &cw, &ch);
     w->mb = want;
-    if (resize) { apply_limits(w); SDL_SetWindowSize(w->sw, cw, ch + d); SDL_SetWindowPosition(w->sw, x, y - d); }
+    if (resize) { apply_limits(w); SDL_SetWindowSize(w->sw, cw, ch + d); SDL_SetWindowPosition(w->sw, x, reachable_top(w->style, x, y - d, cw)); }
     place_content(w);
     redraw(w);
 }
