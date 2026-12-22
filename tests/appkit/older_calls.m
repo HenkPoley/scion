@@ -77,6 +77,24 @@ static void popups(void) {
     CHECK(o.look == 2 && o.seen == 2 && p.indexOfSelectedItem == 2, "a choice reaches the bound object before the action (%ld, %ld)", (long)o.look, (long)o.seen);
 }
 
+@interface Picked : NSObject @property int count; @property(strong) NSColor *color; @end
+@implementation Picked - (void)pick:(NSColorWell *)w { _count++; _color = w.color; } @end
+static NSSlider *red_slider(NSView *v) { for (NSView *s in v.subviews) if ([s isKindOfClass:[NSSlider class]]) return (NSSlider *)s; return nil; }
+/* a click makes a color well follow the color panel; a click on a second one makes the first one stop */
+static void colors(NSWindow *w) {
+    Picked *t = [Picked new]; NSColorPanel *p = [NSColorPanel sharedColorPanel]; NSColorWell *a = [[NSColorWell alloc] initWithFrame:NSMakeRect(0, 0, 40, 20)], *b = [[NSColorWell alloc] initWithFrame:NSMakeRect(50, 0, 40, 20)];
+    a.color = [NSColor colorWithDeviceRed:0.25 green:0.5 blue:1 alpha:1]; b.color = [NSColor blackColor]; a.target = b.target = t; a.action = b.action = @selector(pick:);
+    [w.contentView addSubview:a]; [w.contentView addSubview:b];
+    NSEvent *e = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:w.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1];
+    [a mouseDown:e]; NSSlider *red = red_slider(p.contentView);
+    CHECK(a.isActive && p.isVisible && t.count == 0 && fabs(red.doubleValue - 0.25) < 0.01, "a click opens the color panel with the color of the well");
+    red.doubleValue = 0.75; [red sendAction:red.action to:red.target];
+    CGFloat r, g, bl, al; [a.color getRed:&r green:&g blue:&bl alpha:&al];
+    CHECK(t.count == 1 && fabs(r - 0.75) < 0.01 && fabs(g - 0.5) < 0.01 && fabs(bl - 1) < 0.01, "the well takes the color of the panel and sends its action once");
+    [b mouseDown:e]; CHECK(b.isActive && !a.isActive, "one active well"); red.doubleValue = 1; [red sendAction:red.action to:red.target];
+    [a.color getRed:&r green:&g blue:&bl alpha:&al]; CHECK(t.count == 2 && fabs(r - 0.75) < 0.01, "the first well keeps its color");
+    [p close]; CHECK(!b.isActive, "closing the panel deactivates the well"); [a removeFromSuperview]; [b removeFromSuperview];
+}
 @interface Table : NSTableView { @public int ended, movement; } @end
 @implementation Table
 - (void)textDidEndEditing:(NSNotification *)n { ended++; movement = [n.userInfo[@"NSTextMovement"] intValue]; [super textDidEndEditing:n]; }
@@ -188,7 +206,7 @@ int main(void) {
         NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 200, 100) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
         [w makeKeyAndOrderFront:nil];
         CHECK(nib_scroll_view(), "a nib's scroll view shows its document");
-        images(); popups(); editing(w); abandoned(w); sheets(w); drags(w);
+        images(); popups(); colors(w); editing(w); abandoned(w); sheets(w); drags(w);
         printf(fails ? "OLDER CALLS FAIL (%d)\n" : "OLDER CALLS OK\n", fails);
     }
     return fails != 0;

@@ -1752,6 +1752,9 @@ enum { NSNoCellMask = 0, NSContentsCellMask = 1, NSPushInCellMask = 2, NSChangeG
 @end
 @interface NSColorWell : NSControl
 @property(copy) NSColor *color;
+@property(readonly, getter=isActive) BOOL active;
+- (void)activate:(BOOL)exclusive; - (void)deactivate;
+- (IBAction)takeColorFrom:(nullable id)sender;
 @end
 @interface NSProgressIndicator : NSView
 @property double doubleValue, minValue, maxValue;

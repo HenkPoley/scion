@@ -162,14 +162,48 @@ NSNotificationName const NSPopoverWillShowNotification = @"NSPopoverWillShowNoti
 @end
 
 /* ======================================================================= color and font panels, font manager */
-@implementation NSColorPanel { NSColor *_color; }
-+ (NSColorPanel *)sharedColorPanel { static NSColorPanel *p; if (!p) { p = [[self alloc] initWithContentRect:NSMakeRect(0, 0, 220, 120) styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable backing:NSBackingStoreBuffered defer:YES]; p.title = @"Colors"; p.releasedWhenClosed = NO; } return p; }
-+ (BOOL)sharedColorPanelExists { return NO; }
+/* ponytail: red, green and blue (and opacity) sliders only; no wheel, lists or picking from the screen */
+@interface MWSwatch : NSView @end
+@implementation MWSwatch
+- (void)drawRect:(NSRect)r { [[NSColorPanel sharedColorPanel].color set]; NSRectFill(self.bounds); }
+@end
+@implementation NSColorPanel { NSColor *_color; NSSlider *_part[4]; NSTextField *_value[4], *_name[4]; NSView *_swatch; id _colorTarget; SEL _colorAction; }
+static NSColorPanel *color_panel;
++ (NSColorPanel *)sharedColorPanel {
+    if (color_panel) return color_panel;
+    NSColorPanel *p = color_panel = [[self alloc] initWithContentRect:NSMakeRect(200, 200, 300, 190) styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable backing:NSBackingStoreBuffered defer:YES];
+    p.title = @"Colors"; p.releasedWhenClosed = NO; p->_continuous = YES;
+    p->_swatch = [[[MWSwatch alloc] initWithFrame:NSMakeRect(16, 140, 268, 34)] autorelease]; [p.contentView addSubview:p->_swatch];
+    for (int i = 0; i < 4; i++) {
+        CGFloat y = 108 - 30 * i;
+        NSTextField *l = p->_name[i] = [NSTextField labelWithString:@[@"Red", @"Green", @"Blue", @"Opacity"][i]], *v = p->_value[i] = [NSTextField labelWithString:@"0"];
+        l.frame = NSMakeRect(16, y, 60, 18); v.frame = NSMakeRect(246, y, 40, 18);
+        NSSlider *s = p->_part[i] = [NSSlider sliderWithValue:0 minValue:0 maxValue:1 target:p action:@selector(_mwSlid:)]; s.frame = NSMakeRect(80, y, 160, 21);
+        [p.contentView addSubview:l]; [p.contentView addSubview:s]; [p.contentView addSubview:v];
+    }
+    p.showsAlpha = NO; [p _mwShow];
+    return p;
+}
++ (BOOL)sharedColorPanelExists { return color_panel != nil; }
 + (void)setPickerMask:(NSColorPanelOptions)m {} + (void)setPickerMode:(NSColorPanelMode)m {}
+- (void)dealloc { [_color release]; [super dealloc]; }
 - (NSColor *)color { return _color ?: [NSColor whiteColor]; }
-- (void)setColor:(NSColor *)c { [c retain]; [_color release]; _color = c; [[NSNotificationCenter defaultCenter] postNotificationName:NSColorPanelColorDidChangeNotification object:self]; }
-- (void)setTarget:(id)t {} - (void)setAction:(SEL)a {}
-- (void)setContinuous:(BOOL)c {} - (void)setShowsAlpha:(BOOL)a {}
+- (void)_mwShow {
+    NSColor *rgb = [self.color colorUsingColorSpaceName:NSDeviceRGBColorSpace] ?: self.color; CGFloat c[4] = { 0, 0, 0, 1 }; [rgb getRed:&c[0] green:&c[1] blue:&c[2] alpha:&c[3]];
+    for (int i = 0; i < 4; i++) { _part[i].doubleValue = c[i]; _value[i].stringValue = i == 3 ? [NSString stringWithFormat:@"%d%%", (int)lround(c[i] * 100)] : [NSString stringWithFormat:@"%d", (int)lround(c[i] * 255)]; }
+    _swatch.needsDisplay = YES;
+}
+- (void)setColor:(NSColor *)c {
+    c = [c retain]; [_color release]; _color = c; [self _mwShow];
+    [[NSNotificationCenter defaultCenter] postNotificationName:NSColorPanelColorDidChangeNotification object:self];
+}
+- (void)_mwSlid:(id)s {
+    self.color = [NSColor colorWithDeviceRed:_part[0].doubleValue green:_part[1].doubleValue blue:_part[2].doubleValue alpha:_showsAlpha ? _part[3].doubleValue : 1];
+    if (_colorAction) [NSApp sendAction:_colorAction to:_colorTarget from:self]; else [NSApp sendAction:@selector(changeColor:) to:nil from:self];
+}
+- (void)setTarget:(id)t { _colorTarget = t; } - (void)setAction:(SEL)a { _colorAction = a; }
+- (void)setContinuous:(BOOL)c { _continuous = c; for (int i = 0; i < 4; i++) _part[i].continuous = c; }
+- (void)setShowsAlpha:(BOOL)a { _showsAlpha = a; _part[3].hidden = _value[3].hidden = _name[3].hidden = !a; }
 - (void)attachColorList:(id)l {}
 @end
 @implementation NSFontPanel

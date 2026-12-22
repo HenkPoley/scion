@@ -1279,10 +1279,36 @@ SET_OBJ(TrackFillColor, _trackFillColor, NSColor *)
 }
 @end
 @implementation NSColorWell
-- (void)dealloc { [_color release]; [super dealloc]; }
-- (void)setColor:(NSColor *)c { [_color release]; _color = [c copy]; self.needsDisplay = YES; }
+- (void)dealloc { [[NSNotificationCenter defaultCenter] removeObserver:self]; [_color release]; [super dealloc]; }
+- (void)setColor:(NSColor *)c {
+    c = [c copy]; [_color release]; _color = c; self.needsDisplay = YES;
+    if (_active && ![[NSColorPanel sharedColorPanel].color isEqual:c]) [NSColorPanel sharedColorPanel].color = c;
+}
+- (void)takeColorFrom:(id)s { self.color = [s color]; }
+/* an active well follows the color panel */
+- (void)activate:(BOOL)exclusive {
+    NSNotificationCenter *nc = [NSNotificationCenter defaultCenter]; NSColorPanel *p = [NSColorPanel sharedColorPanel];
+    if (exclusive) [nc postNotificationName:@"mw_color_well_exclusive" object:self];
+    if (!_active) {
+        if (_color) p.color = _color;
+        [nc addObserver:self selector:@selector(_mwPanelColor:) name:NSColorPanelColorDidChangeNotification object:p];
+        [nc addObserver:self selector:@selector(_mwOther:) name:@"mw_color_well_exclusive" object:nil];
+        [nc addObserver:self selector:@selector(deactivate) name:NSWindowWillCloseNotification object:p];
+        _active = YES; self.needsDisplay = YES;
+    }
+    [p orderFront:nil];
+}
+- (void)deactivate { if (!_active) return; [[NSNotificationCenter defaultCenter] removeObserver:self]; _active = NO; self.needsDisplay = YES; }
+- (void)_mwOther:(NSNotification *)n { if (n.object != self) [self deactivate]; }
+- (void)_mwPanelColor:(NSNotification *)n {
+    if (!self.window.isVisible) { [self deactivate]; return; }   /* its sheet or window went away */
+    NSColor *c = [(NSColorPanel *)n.object color]; if ([c isEqual:_color]) return;
+    self.color = c; [self sendAction:self.action to:self.target];
+}
+- (void)viewWillMoveToWindow:(NSWindow *)w { if (!w) [self deactivate]; [super viewWillMoveToWindow:w]; }
+- (void)mouseDown:(NSEvent *)e { if (!self.isEnabled) return; if (_active) [self deactivate]; else [self activate:!(e.modifierFlags & NSEventModifierFlagShift)]; }
 - (void)drawRect:(NSRect)r {
-    mw_fill_round(self.bounds, 4, W(0.2));
+    mw_fill_round(self.bounds, 4, _active ? [NSColor controlAccentColor] : W(0.2));
     mw_fill_round(NSInsetRect(self.bounds, 3, 3), 2, _color ? _color : [NSColor blackColor]);
 }
 @end
