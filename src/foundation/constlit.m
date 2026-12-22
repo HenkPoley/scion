@@ -106,8 +106,12 @@ IMMORTAL
 - (id)mutableCopyWithZone:(NSZone *)z { return [[NSMutableDictionary alloc] initWithDictionary:self]; }
 @end
 
-/* @[] in recent clang: the empty array is a static object in Foundation */
+/* Recent Clang versions use static Foundation objects for @[] and @{}. */
 struct { void *isa; NSUInteger count; const id *objects; } __NSArray0__struct;
+struct { void *isa; NSUInteger options, count; const id *keys, *objects; } __NSDictionary0__struct;
 @implementation NSConstantArray (MWEmpty)
 + (void)load { object_setClass((id)(void *)&__NSArray0__struct, [NSConstantArray class]); }
+@end
+@implementation NSConstantDictionary (MWEmpty)
++ (void)load { object_setClass((id)(void *)&__NSDictionary0__struct, [NSConstantDictionary class]); }
 @end
