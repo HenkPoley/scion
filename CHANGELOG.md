@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Linux: OpenGL. `NSOpenGLView` apps draw straight into their window through EGL (loaded only when an app uses it), with the composited
+  fallback for systems without a window surface; shared with Windows in `src/glhost.inc`. MacSwear 1.1.0 plays, with its menus, preferences and
+  high scores.
+- Linux: characters the chosen font lacks (arrows, symbols, other scripts) come from another installed font instead of showing as boxes.
+- Linux: a click in the menu bar right after the pointer left an OpenGL or Metal view no longer misses, and a titled window's top no longer
+  opens above the screen.
+- AppKit: scroll views of a nib show their document (tables in old nibs were missing); a table's image cells keep their scaling and alignment,
+  and its text is dark on a light background; `editColumn:row:withEvent:select:` edits a cell in place with `-[NSWindow fieldEditor:forObject:]`.
+- AppKit: named pasteboards (drag, find...) hold data of any type and no longer share the clipboard; drags with `dragImage:at:...` between
+  views of one window; `beginSheet:modalForWindow:modalDelegate:didEndSelector:contextInfo:`, `-[NSImage compositeToPoint:operation:]`,
+  `convertBaseToScreen:`, `NSDragPboard`, `NSShowAnimationEffect`; nib windows with a close or minimize button get their title bar.
+
 ## 0.5.2 (2026-12-22)
 
 - From samuelrubiodev's fork: the GCD overcommit watchdog starts only when the pool is saturated and sleeps while there is nothing queued (less idle CPU); the run loop no longer copies its timers and blocks on every pass, and notification centers drop observers whose object is gone.

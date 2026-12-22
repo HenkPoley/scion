@@ -19,6 +19,7 @@ architectures unless noted.
 | [Itsycal](https://www.mowglii.com/itsycal/) 0.15.15 | AppKit, menu bar | status icon, its calendar popover, images from `Assets.car` |
 | [Reminders MenuBar](https://github.com/DamascenoRafael/reminders-menubar) 2.2.0 | SwiftUI, menu bar | status icon and its SwiftUI popover |
 | [Whisky](https://github.com/Whisky-App/Whisky) 2.3.5 | SwiftUI (macOS 14), arm64, Sparkle | opens its main window |
+| [MacSwear](https://github.com/HenkPoley/MacSwear) 1.1.0 | AppKit + OpenGL, arm64 | opens its game window |
 | [PureMac](https://github.com/momenbasel/PureMac) 3.4.0 | SwiftUI (macOS 13), Charts, CryptoKit, x86_64 and arm64 | opens its main window |
 | [eul](https://github.com/gao-sun/eul) 1.6.2 | SwiftUI menu bar app, IOKit, x86_64 and arm64 | shows its icon (no SMC: no temperatures or fans) |
 
@@ -115,7 +116,7 @@ These are the big gaps. Each is a good project for a contributor (see [roadmap.m
 - **Text and fonts:** each run is drawn by the host's text renderer (GDI on Windows, FreeType on Linux), so there are no
   glyph outlines (`CTFontCreatePathForGlyph`), font features or vertical text, and lines are laid out left to right
   (no bidirectional reordering). A glyph is its character. No input methods, spell checking or undo in text views.
-- **Graphics:** no OpenGL, no CoreAnimation beyond what Metal presentation needs, no CoreImage.
+- **Graphics:** OpenGL only as the older fixed-function calls in an `NSOpenGLView`, no CoreAnimation beyond what Metal presentation needs, no CoreImage.
 - **Media:** no AVFoundation, video or audio input.
 - **Services:** no iCloud, Keychain (Security), StoreKit, notifications, XPC services or login items.
 - **Metal:** no ray tracing, mesh shaders or tile shaders; desktop GPUs are not tile-based, so imageblocks need
