@@ -3,8 +3,7 @@
 ## Unreleased
 
 - Linux: OpenGL. `NSOpenGLView` apps draw straight into their window through EGL (loaded only when an app uses it), with the composited
-  fallback for systems without a window surface; shared with Windows in `src/glhost.inc`. MacSwear 1.1.0 plays, with its menus, preferences and
-  high scores.
+  fallback for systems without a window surface; shared with Windows in `src/glhost.inc`.
 - Linux: characters the chosen font lacks (arrows, symbols, other scripts) come from another installed font instead of showing as boxes.
 - Linux: a click in the menu bar right after the pointer left an OpenGL or Metal view no longer misses, and a titled window's top no longer
   opens above the screen.

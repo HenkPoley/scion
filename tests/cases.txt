@@ -116,7 +116,6 @@ Itsycal: icon and calendar (arm64) | APP OK: 1 visible windows ""; documents: 0;
 images from Assets.car {arch}      | CATALOG OK           | 0   | - | asset_catalog2_{arch} apps/Itsycal.app
 Reminders MenuBar: SwiftUI popover (x86_64) | APP OK: 1 visible windows ""; documents: 0; icons: 1 ( | 0 | SCION_TEST_CLICK=6 SCION_TEST_GUI=14 | "apps/Reminders MenuBar.app"
 Reminders MenuBar: SwiftUI popover (arm64) | APP OK: 1 visible windows ""; documents: 0; icons: 1 ( | 0 | SCION_ARCH=arm64 SCION_TEST_CLICK=40 SCION_TEST_GUI=70 | "apps/Reminders MenuBar.app"
-MacSwear: OpenGL window (arm64) | APP OK: 1 visible windows "MacSwear"; documents: 0 | 0 | SCION_ARCH=arm64 SCION_TEST_GUI=4 | apps/MacSwear.app
 Whisky: SwiftUI window (arm64)   | APP OK: 1 visible windows "Whisky"; documents: 0 | 0 | SCION_ARCH=arm64 SCION_TEST_GUI=40 | apps/Whisky.app
 PureMac: SwiftUI window (x86_64) | APP OK: 1 visible windows "PureMac"; documents: 0 | 0 | SCION_TEST_GUI=40 | apps/PureMac.app
 PureMac: SwiftUI window (arm64)  | APP OK: 1 visible windows "PureMac"; documents: 0 | 0 | SCION_ARCH=arm64 SCION_TEST_GUI=40 | apps/PureMac.app
