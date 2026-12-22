@@ -21,7 +21,7 @@ namespace gl_host {
     X(glMatrixMode) X(glMultMatrixd) X(glPopMatrix) X(glPushMatrix) X(glScalef) X(glTranslatef) X(glVertex2f) X(glVertex3f) \
     X(glVertexPointer) X(glViewport) X(glBindTexture) X(glGenTextures) X(glGetError) X(glGetIntegerv) X(glGetString) \
     X(glPixelStorei) X(glPopAttrib) X(glPopClientAttrib) X(glPushAttrib) X(glPushClientAttrib) X(glReadPixels) X(glTexCoord2f) \
-    X(glTexEnvi) X(glTexImage2D) X(glTexParameteri)
+    X(glTexEnvi) X(glTexImage2D) X(glTexParameteri) X(glDeleteTextures) X(glFlush) X(glRotatef)
 #define EGL_FUNCTIONS(X) X(eglBindAPI) X(eglChooseConfig) X(eglCreateContext) X(eglCreatePbufferSurface) X(eglCreateWindowSurface) \
     X(eglDestroyContext) X(eglDestroySurface) X(eglGetConfigAttrib) X(eglGetCurrentContext) X(eglGetCurrentSurface) X(eglGetDisplay) \
     X(eglGetError) X(eglInitialize) X(eglMakeCurrent) X(eglSwapBuffers) X(eglSwapInterval)
@@ -34,6 +34,11 @@ static void gluPerspective(double fovy, double aspect, double n, double f) {   /
     if (!aspect || n == f || !std::isfinite(h)) return;
     double m[16] = {h / aspect, 0, 0, 0, 0, h, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0};
     glMultMatrixd(m);
+}
+static void gluBuild2DMipmaps(GLenum target, GLint internal, GLsizei w, GLsizei h, GLenum format, GLenum type, const void *data) {
+    glTexParameteri(target, GL_GENERATE_MIPMAP, GL_TRUE);   /* ponytail: the driver makes the levels; GLU also scales to powers of two */
+    glTexImage2D(target, 0, internal, w, h, 0, format, type, data);
+    glTexParameteri(target, GL_GENERATE_MIPMAP, GL_FALSE);
 }
 struct Context {
     EGLContext egl = EGL_NO_CONTEXT;

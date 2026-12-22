@@ -7,7 +7,14 @@ void _scion_gl_flush(void);
 - (instancetype)initWithAttributes:(const uint32_t *)attributes;
 @end
 @implementation NSOpenGLPixelFormat
-- (instancetype)initWithAttributes:(const uint32_t *)a { return [super init]; }
+- (instancetype)initWithAttributes:(const uint32_t *)a {
+    /* attributes with a value: buffer sizes, samples, renderer, screen mask, virtual screens, profile */
+    for (; a && *a; a++) {
+        if (*a == 54) { [self release]; return nil; }   /* NSOpenGLPFAFullScreen: contexts draw in views only */
+        if (*a == 7 || *a == 8 || (*a >= 11 && *a <= 14) || *a == 55 || *a == 56 || *a == 70 || *a == 84 || *a == 99 || *a == 128) a++;
+    }
+    return [super init];
+}
 @end
 @interface NSOpenGLContext : NSObject {
     uint64_t _ctx, _hwnd;
@@ -24,6 +31,8 @@ void _scion_gl_flush(void);
 - (void)setView:(NSView *)v;
 - (void)makeCurrentContext;
 - (void)update;
++ (void)clearCurrentContext;
+- (void)clearDrawable;
 - (void)flushBuffer;
 - (void)setValues:(const int *)v forParameter:(int)p;
 @end
@@ -49,6 +58,8 @@ void _scion_gl_flush(void);
     ui(MW_GL_BIND, _hwnd, _ctx, 0, 0, 0);
 }
 - (void)update {}
++ (void)clearCurrentContext { _scion_gl_flush(); ui(MW_GL_BIND, 0, 0, 0, 0, 0); }
+- (void)clearDrawable {}
 - (void)_mwForgetStrip {
     [_stripView release]; _stripView = nil;
     [_stripBackground release]; _stripBackground = nil;

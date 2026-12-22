@@ -27,6 +27,21 @@ static A gl_command_run(unsigned op, A c) {
     case 22: { auto *s = (const struct gl_VertexPointer *)c; glVertexPointer(s->a0,s->a1,s->a2,s->a3); return 0; }
     case 23: { auto *s = (const struct gl_Viewport *)c; glViewport(s->a0,s->a1,s->a2,s->a3); return 0; }
     case 24: { auto *s = (const double *)c; gluPerspective(s[0],s[1],s[2],s[3]); return 0; }
+    case 25: { auto *s = (const struct gl_BindTexture *)c; glBindTexture(s->a0,s->a1); return 0; }
+    case 26: { auto *s = (const struct gl_TexCoord2f *)c; glTexCoord2f(s->a0,s->a1); return 0; }
+    case 27: { auto *s = (const struct gl_TexEnvi *)c; glTexEnvi(s->a0,s->a1,s->a2); return 0; }
+    case 28: { auto *s = (const struct gl_TexParameteri *)c; glTexParameteri(s->a0,s->a1,s->a2); return 0; }
+    case 29: { auto *s = (const struct gl_PixelStorei *)c; glPixelStorei(s->a0,s->a1); return 0; }
+    case 30: { auto *s = (const struct gl_Rotatef *)c; glRotatef(s->a0,s->a1,s->a2,s->a3); return 0; }
+    case 31: { glFlush(); return 0; }
+    case 32: { auto *s = (const struct gl_PushClientAttrib *)c; glPushClientAttrib(s->a0); return 0; }
+    case 33: { glPopClientAttrib(); return 0; }
+    case 34: { auto *s = (const struct gl_GenTextures *)c; glGenTextures(s->a0,(GLuint *)s->a1); return 0; }
+    case 35: { auto *s = (const struct gl_DeleteTextures *)c; glDeleteTextures(s->a0,(const GLuint *)s->a1); return 0; }
+    case 36: { auto *s = (const struct gl_GetIntegerv *)c; glGetIntegerv(s->a0,(GLint *)s->a1); return 0; }
+    case 37: { auto *s = (const struct gl_ReadPixels *)c; glReadPixels(s->a0,s->a1,s->a2,s->a3,s->a4,s->a5,s->a6); return 0; }
+    case 38: { auto *s = (const struct gl_TexImage2D *)c; glTexImage2D(s->a0,s->a1,s->a2,s->a3,s->a4,s->a5,s->a6,s->a7,s->a8); return 0; }
+    case 39: { auto *s = (const struct gl_uBuild2DMipmaps *)c; gluBuild2DMipmaps(s->a0,s->a1,s->a2,s->a3,s->a4,s->a5,s->a6); return 0; }
     }
     return 0;
 }
