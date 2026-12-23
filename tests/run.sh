@@ -87,7 +87,7 @@ if [ -z "$DISPLAY" ] && [ -z "$SCION_NO_XVFB" ]; then
   pgrep -f "Xvfb :88" >/dev/null || (Xvfb :88 -screen 0 1280x1024x24 -nolisten tcp >/dev/null 2>&1 &); sleep 2; export DISPLAY=:88
 fi
 # tests that move the pointer (XTest) and grab it get an X server each: DISPLAY=:N in cases.txt
-if [ -z "$SCION_NO_XVFB" ] && command -v Xvfb >/dev/null; then
+if [ -z "$RUN" ] && [ -z "$SCION_NO_XVFB" ] && command -v Xvfb >/dev/null; then
   for d in $(grep -o 'DISPLAY=:[0-9]*' "$CASES_FILE" 2>/dev/null | cut -d: -f2 | sort -u); do
     pgrep -f "Xvfb :$d " >/dev/null || { (Xvfb :$d -screen 0 1280x1024x24 -nolisten tcp >/dev/null 2>&1 &); sleep 1; }
   done
@@ -139,6 +139,11 @@ run_case() {  # INDEX NAME EXPECTED_OUT EXPECTED_EXIT ENV ARGS -> $RES/INDEX: OK
     *) [ -e "$1" ] || { echo SKIP > "$c_out"; return; };;
   esac
   [ "$c_env" = - ] && c_env=
+  # Only the native menu test drives the X pointer. Wine shares window IDs
+  # through one wineserver, so its clients must stay on the same display.
+  case "$RUN:$c_env" in
+    wine:*DISPLAY=:*) c_env=$(printf '%s\n' "$c_env" | sed -E 's/(^| )DISPLAY=:[0-9]+( |$)/ /g');;
+  esac
   t0=$(date +%s)
   got=$(env $c_env timeout -k 10 "$TEST_TIMEOUT" $RUN "$SCION" "$@" </dev/null 2>&1)
   rc=$?
