@@ -120,7 +120,12 @@ static unsigned gl_test_pixels(const GLWindowPass &pass, unsigned before) {
     unsigned char rgb[2][4] = {};
     glReadPixels(pass.width / 2, pass.inset + pass.height / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, rgb[0]);
     glReadPixels(pass.width / 2, pass.inset / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, rgb[1]);
-    if (glGetError() != GL_NO_ERROR) return before;
+    GLenum error = glGetError();
+    if (error != GL_NO_ERROR) {
+        fprintf(stderr, "scion: OpenGL test error 0x%x on %s (%s)\n", error,
+                (const char *)glGetString(GL_RENDERER), (const char *)glGetString(GL_VERSION));
+        return before;
+    }
     return (rgb[0][0] > 200 ? 1 : 0) | (rgb[1][1] > 200 ? 2 : 0) | (rgb[1][2] > 200 ? 4 : 0);
 }
 /* Diagnostic only. Sample the composed back buffer before swapping. */

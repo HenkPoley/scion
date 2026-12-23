@@ -63,7 +63,12 @@ int main(void) {
             if (i == 2) { strip.blue = YES; strip.needsDisplay = YES; }
             _scion_ui(MW_GL_TEST, 0, 0, 0, 0, 0);
             [w display];
-            if (_scion_ui(MW_GL_TEST, 1, 0, 0, 0, 0) != (i == 2 ? 5 : 3)) return 1;
+            int expected = i == 2 ? 5 : 3;
+            int actual = (int)_scion_ui(MW_GL_TEST, 1, 0, 0, 0, 0);
+            if (actual != expected) {
+                printf("swap %d: expected pixel mask %d, got %d\n", i + 1, expected, actual);
+                return 1;
+            }
         }
         /* a third view: the guest composites the frame, and the window shows that instead of the swapped one */
         Strip *over = [[Strip alloc] initWithFrame:NSMakeRect(0, 200, 40, 40)];
