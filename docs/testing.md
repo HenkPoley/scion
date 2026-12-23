@@ -25,7 +25,8 @@ in the order of the list, and runs `scion install` / `scion uninstall` last, one
 Both runners read the same list, [`tests/cases.txt`](../tests/cases.txt): one test per line with its name, the output it
 must contain, the exit code it must end with, optional environment variables, and the program with its arguments.
 `{arch}` runs a line for x86_64 and for arm64. A test whose program is missing is reported as skipped, so the optional
-parts below never fail the run. A test that runs longer than `SCION_TEST_TIMEOUT` seconds (180 by default) fails, and
+parts below never fail the run. A test that cannot run on this host prints the reason and exits with 77: the runners
+report it as skipped, with its name and the reason. A test that runs longer than `SCION_TEST_TIMEOUT` seconds (180 by default) fails, and
 the full output of every failed test is kept in `out/tests/failed-logs`.
 
 ## What the suite covers

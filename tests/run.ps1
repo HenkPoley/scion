@@ -103,6 +103,9 @@ function Run-Case([string]$name, [string]$want, [int]$expectedExit, [string]$env
         Write-Host "FAIL $name (TIMEOUT after ${dt}s, log: $logPath)" -ForegroundColor Red
         ($out.TrimEnd() -split "`n" | Select-Object -Last 5) | ForEach-Object { Write-Host "     $_" }
         $script:fail++
+    } elseif ($rc -eq 77 -and $expectedExit -ne 77) {   # the test itself said that it cannot run here
+        Write-Host "SKIP $name ($(($out.TrimEnd() -split "`n")[-1].Trim()))" -ForegroundColor Yellow
+        $script:skip++
     } elseif ($rc -ne $expectedExit) {
         $logPath = Save-FailLog $idx $name "unexpected exit code $rc (expected $expectedExit)" $rc $expectedExit $dt $cmdLine $out
         Write-Host "FAIL $name (exit $rc, expected $expectedExit, ${dt}s, log: $logPath)" -ForegroundColor Red

@@ -24,7 +24,8 @@ TESTS_DIR="$TMP/tests"
 FAIL_DIR="$TMP/failed-logs"
 mkdir -p "$TESTS_DIR"
 touch "$TESTS_DIR/prog_ok" "$TESTS_DIR/prog_42" "$TESTS_DIR/prog_134" "$TESTS_DIR/prog_timeout" \
-      "$TESTS_DIR/prog_crash" "$TESTS_DIR/prog_wrong_rc" "$TESTS_DIR/prog_mismatch"
+      "$TESTS_DIR/prog_crash" "$TESTS_DIR/prog_wrong_rc" "$TESTS_DIR/prog_mismatch" \
+      "$TESTS_DIR/prog_skip"
 
 MOCK_SCION="$TMP/mock_scion"
 cat > "$MOCK_SCION" << 'EOF'
@@ -37,6 +38,7 @@ case "$1" in
   prog_crash)    echo "PRINTED OK BEFORE CRASH"; kill -11 $$ ;;
   prog_wrong_rc) echo "uncaught exception 'NSRangeException'"; exit 1 ;;
   prog_mismatch) echo "SOMETHING ELSE"; exit 0 ;;
+  prog_skip)     echo "no such device"; exit 77 ;;
   *)             echo "UNKNOWN $1"; exit 99 ;;
 esac
 EOF
@@ -79,6 +81,18 @@ check "exit 42 when expecting 0 is FAIL" sh -c 'printf "%s" "$1" | grep -q "FAIL
 check "output mismatch with exit 0 is FAIL" sh -c 'printf "%s" "$1" | grep -q "FAIL output mismatch (output mismatch"' _ "$out_fail"
 check "full failure logs are preserved for all 5 failures" sh -c '[ "$(ls -1 "$1"/*.log 2>/dev/null | wc -l)" -eq 5 ]' _ "$FAIL_DIR"
 check "saved timeout failure log contains full output" sh -c 'grep -q "PRINTED OK BEFORE HANG" "$1"/*hang_after_ok*.log' _ "$FAIL_DIR"
+
+# A test that exits with 77 is skipped, and named with its reason; when 77 is what the case expects, it is a normal result
+CASES_SKIP="$TMP/cases_skip.txt"
+cat > "$CASES_SKIP" << 'EOF'
+cannot run here    | ALL GOOD                            | 0   | - | prog_skip
+expects exit 77    | no such device                      | 77  | - | prog_skip
+EOF
+out_skip=$(SCION="$MOCK_SCION" SCION_CASES="$CASES_SKIP" SCION_TESTS_DIR="$TESTS_DIR" \
+           SCION_FAIL_LOG_DIR="$FAIL_DIR" SCION_NO_XVFB=1 SCION_TEST_TIMEOUT=5 JOBS=2 \
+           sh "$ROOT/tests/run.sh" 2>&1)
+check "exit 77 is skipped, not passed" sh -c 'printf "%s" "$1" | grep -q "passed: 1, failed: 0, skipped: 1"' _ "$out_skip"
+check "a skipped test is named with its reason" sh -c 'printf "%s" "$1" | grep -q "SKIP cannot run here (no such device)"' _ "$out_skip"
 
 # 3. Missing, empty, and invalid result files must be counted as FAIL, never SKIP
 RES_DIR="$TMP/res_corrupt"

@@ -44,6 +44,10 @@ collect_results() {
       "SKIP")
         skip=$((skip + 1))
         ;;
+      "SKIP "*)   # the test itself said that it cannot run here (exit 77)
+        skip=$((skip + 1))
+        cat "$cr_file"
+        ;;
       *)
         echo "FAIL $cr_name (invalid result file: $first_line)"
         fail=$((fail + 1))
@@ -154,6 +158,8 @@ run_case() {  # INDEX NAME EXPECTED_OUT EXPECTED_EXIT ENV ARGS -> $RES/INDEX: OK
   if [ "$rc" -eq 124 ]; then
     logp=$(save_fail_log "$c_idx" "$c_name" "TIMEOUT after ${dt}s (limit ${TEST_TIMEOUT}s)" "$rc" "$c_exit" "$dt" "$c_cmd" "$got")
     { echo "FAIL $c_name (TIMEOUT after ${dt}s, log: $logp)"; echo "$got" | grep -v "^X connection" | tail -5 | sed 's/^/     /'; } > "$c_out"
+  elif [ "$rc" -eq 77 ] && [ "$c_exit" -ne 77 ]; then
+    echo "SKIP $c_name ($(echo "$got" | tail -1))" > "$c_out"
   elif [ "$rc" -ne "$c_exit" ]; then
     logp=$(save_fail_log "$c_idx" "$c_name" "unexpected exit code $rc (expected $c_exit)" "$rc" "$c_exit" "$dt" "$c_cmd" "$got")
     { echo "FAIL $c_name (exit $rc, expected $c_exit, ${dt}s, log: $logp)"; echo "$got" | grep -v "^X connection" | tail -30 | sed 's/^/     /'; } > "$c_out"

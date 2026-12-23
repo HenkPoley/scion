@@ -48,8 +48,8 @@ static unsigned shown(NSWindow *w, int x, int y) {
 int main(void) {
     @autoreleasepool {
         if (_scion_ui(MW_GL_TEST, 0, 0, 0, 0, 0) != 1) {
-            puts("OPENGL OK (host has no OpenGL test hook)");
-            return 0;
+            puts("the host has no OpenGL test hook");
+            return 77;   /* skipped */
         }
         [NSApplication sharedApplication];
         NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(80, 80, 320, 240)
