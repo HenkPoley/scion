@@ -77,6 +77,7 @@ int saver_main(void) {
     [pool release]; [NSApp run]; return 0;
 }
 
+#ifndef OLDMAC_NATIVE                                /* macOS has all of these */
 /* ---- the clock. ponytail: it stays invisible: Scion has no glyph outlines and, on Linux, no transparent windows */
 @interface NSCalendarDate : NSDate { NSTimeInterval _t; } @end
 @implementation NSCalendarDate
@@ -98,3 +99,4 @@ int saver_main(void) {
 - (NSRange)glyphRangeForCharacterRange:(NSRange)r actualCharacterRange:(NSRange *)a { if (a) *a = r; return r; }
 - (NSUInteger)getGlyphs:(uint32_t *)g range:(NSRange)r { memset(g, 0, (r.length + 1) * sizeof *g); return r.length; }
 @end
+#endif

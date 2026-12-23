@@ -15,6 +15,11 @@ Objective-C runtime and converts the messages and function calls between the two
 
 The loader (`src/dyld.cpp`, `map_main`) selects `oldmac` only if there is no 64-bit code in the file.
 
+## On macOS itself
+
+Current macOS cannot run 32-bit programs either. `native.sh OLD.app NEW.app` makes a copy of an app with `oldmac`, built with
+Xcode's tools (`-DOLDMAC_NATIVE`), as its program; it needs nothing else of Scion. MacSwear 1.0 works so on macOS 27 (arm64).
+
 ## Limits
 
 Two programs are known to work: MacSwear 1.0 and LotsaSnow 1.2. The C functions and the instructions are those that they use.

@@ -20,7 +20,9 @@
 #include <mach/mach_time.h>
 #include <unistd.h>
 
+#ifndef OLDMAC_NATIVE
 extern NSString *const NSDragPboard;                /* older name; not in every SDK */
+#endif
 typedef uint32_t u32; typedef long L;
 #define MEMSZ 0x18000000u
 #define STACK 0x800000u
@@ -305,6 +307,16 @@ static void add_methods(Class c, u32 cls) {
     for (u32 i = 0, n = G(l + 4); i < n; i++) { u32 m = l + 8 + 12 * i; const char *t = (char *)mem + G(m + 4); typ r; ptype(t, &r); encoding(t, e);
         class_addMethod(c, s_of(G(m)), r.k == 'd' || r.k == 'f' ? (IMP)imp_dbl : r.k == 'R' && r.n == 2 ? (IMP)imp_r2 : (IMP)imp_int, strdup(e));   /* the runtime keeps the string */ }
 }
+static BOOL imp_no(id o, SEL s) { return NO; }        /* the app takes points for pixels: no OpenGL surface at the scale of a Retina screen */
+static void setter_name(const char *iv, char *o, size_t n) { snprintf(o, n, "set%s:", iv); if (o[3] >= 'a' && o[3] <= 'z') o[3] -= 32; }
+static void imp_outlet(id o, SEL s, id v) {          /* set<Variable>: for a variable without a method: newer AppKits connect outlets only so */
+    char e[256]; for (Class k = object_getClass(o); (k = gclass_of(k) ? gclass_of(k)->real : 0); k = class_getSuperclass(k)) { u32 l = gclass_of(k)->ivars; if (!l) continue;
+        for (u32 i = 0, n = G(l); i < n; i++) { u32 iv = l + 4 + 12 * i; if (mem[G(iv + 4)] != '@') continue; setter_name((char *)mem + G(iv), e, sizeof e); if (!strcmp(e, sel_getName(s))) { G(h_of(o) + G(iv + 8)) = h_of([v retain]); return; } } }
+}
+static void add_outlets(Class c, u32 l) {
+    char e[256]; if (l) for (u32 i = 0, n = G(l); i < n; i++) { u32 iv = l + 4 + 12 * i; if (mem[G(iv + 4)] != '@') continue; setter_name((char *)mem + G(iv), e, sizeof e);
+        SEL s = sel_registerName(e); if (!class_getInstanceMethod(c, s)) class_addMethod(c, s, (IMP)imp_outlet, "v@:@"); }
+}
 static void objc_setup(u32 mods, u32 nmods, u32 refs, u32 nrefs, u32 crefs, u32 ncrefs) {
     u32 defs[256]; int nd = 0, left;
     for (u32 i = 0; i < nmods; i++) { u32 st = G(mods + 16 * i + 12); if (!st) continue; if (*(uint16_t *)(mem + st + 10)) fail("categories are not supported"); for (int k = 0; k < *(uint16_t *)(mem + st + 8); k++) { if (nd == 256) fail("too many classes"); defs[nd++] = G(st + 12 + 4 * k); } }
@@ -318,6 +330,8 @@ static void objc_setup(u32 mods, u32 nmods, u32 refs, u32 nrefs, u32 crefs, u32 
             add_methods(c, k); add_methods(object_getClass((id)c), G(k));
             if (!class_getInstanceMethod(c, sel_registerName("dealloc")) || !gmethod(g, 0, sel_registerName("dealloc"), 0)) if (!gclass_of(s)) class_addMethod(c, sel_registerName("dealloc"), (IMP)imp_dealloc, "v@:");
             if (!gclass_of(s)) class_addMethod(c, @selector(setValue:forKey:), (IMP)imp_setvalue, "v@:@@");
+            if (!gclass_of(s) && [s isSubclassOfClass:objc_getClass("NSOpenGLView")]) class_addMethod(c, sel_registerName("wantsBestResolutionOpenGLSurface"), (IMP)imp_no, "c@:");
+            add_outlets(c, g->ivars);
             objc_registerClassPair(c);
             G(k + 4) = h_of((id)s); G(G(k) + 4) = h_of((id)object_getClass((id)s)); defs[i] = 0; left--; }
         if (left == before) fail("classes with a circular superclass"); }
@@ -331,7 +345,7 @@ static void objc_setup(u32 mods, u32 nmods, u32 refs, u32 nrefs, u32 crefs, u32 
 M1(cos) M1(sin) M1(exp) M1(tan) M1(floor) M1(acos) M1(cbrt)
 N(pow) { x86_ret_st(c, pow(DA(0), DA(2))); } N(cosf) { x86_ret_st(c, cosf(FA(0))); } N(sinf) { x86_ret_st(c, sinf(FA(0))); }
 N(new) { c->r[0] = galloc(a[0]); } N(free) { gfree(a[0]); }
-N(time) { c->r[0] = time(0); if (a[0]) G(a[0]) = c->r[0]; }
+N(oldtime) { c->r[0] = time(0); if (a[0]) G(a[0]) = c->r[0]; }
 N(gettimeofday) { struct timeval t; gettimeofday(&t, 0); G(a[0]) = t.tv_sec; G(a[0] + 4) = t.tv_usec; c->r[0] = 0; }
 N(mach) { uint64_t t = mach_absolute_time(); c->r[0] = t; c->r[2] = t >> 32; }
 N(same64) { c->r[0] = a[0]; c->r[2] = a[1]; }        /* NanosecondsToAbsolute: ponytail: a 1:1 time base */
@@ -364,7 +378,7 @@ N(glBindTexture) { glBindTexture(a[0], a[1]); } N(glTexCoord2f) { glTexCoord2f(F
 N(glRotatef) { glRotatef(FA(0), FA(1), FA(2), FA(3)); } N(glFlush) { glFlush(); } N(glPushClientAttrib) { glPushClientAttrib(a[0]); } N(glPopClientAttrib) { glPopClientAttrib(); } N(glGenTextures) { glGenTextures(a[0], PA(1)); } N(glDeleteTextures) { glDeleteTextures(a[0], PA(1)); }
 N(glGetIntegerv) { glGetIntegerv(a[0], PA(1)); } N(glReadPixels) { glReadPixels(a[0], a[1], a[2], a[3], a[4], a[5], PA(6)); } N(glTexImage2D) { glTexImage2D(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], PA(8)); } N(gluBuild2DMipmaps) { c->r[0] = gluBuild2DMipmaps(a[0], a[1], a[2], a[3], a[4], a[5], PA(6)); }
 #define E(f) { "_" #f, n_##f }
-static const struct { const char *n; x86_native f; } NAT[] = { E(cos), E(sin), E(exp), E(tan), E(floor), E(acos), E(cbrt), E(pow), E(cosf), E(sinf), E(time), E(gettimeofday), E(exit), E(NSApplicationMain), E(NSBeep), E(NSStringFromSelector), E(NSPointInRect), E(NSIntersectionRect),
+static const struct { const char *n; x86_native f; } NAT[] = { E(cos), E(sin), E(exp), E(tan), E(floor), E(acos), E(cbrt), E(pow), E(cosf), E(sinf), {"_time", n_oldtime}, E(gettimeofday), E(exit), E(NSApplicationMain), E(NSBeep), E(NSStringFromSelector), E(NSPointInRect), E(NSIntersectionRect),
     E(glBegin), E(glEnd), E(glBlendFunc), E(glClear), E(glClearColor), E(glColor3f), E(glColorPointer), E(glVertexPointer), E(glDisable), E(glEnable), E(glDisableClientState), E(glEnableClientState), E(glDrawArrays), E(glDrawElements), E(glLoadIdentity), E(glMatrixMode), E(glMultMatrixd), E(glPopMatrix), E(glPushMatrix), E(glScalef), E(glTranslatef), E(glVertex2f), E(glVertex3f), E(glViewport), E(gluPerspective),
     E(glBindTexture), E(glTexCoord2f), E(glTexEnvi), E(glTexParameteri), E(glPixelStorei), E(glRotatef), E(glFlush), E(glPushClientAttrib), E(glPopClientAttrib), E(glGenTextures), E(glDeleteTextures), E(glGetIntegerv), E(glReadPixels), E(glTexImage2D), E(gluBuild2DMipmaps),
     E(rand), E(srand), E(NSLog), E(NSIsEmptyRect), {"_malloc", n_new}, {"_free", n_free}, {"_CGMainDisplayID", n_one}, {"_CGDisplayIDToOpenGLDisplayMask", n_one},
@@ -424,6 +438,9 @@ static void report(u32 refs, u32 n) {                /* OLDMAC_CHECK=1: what the
 int main(int argc, char **argv) {
     trace = getenv("OLDMAC_TRACE") != 0;
     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+#ifdef OLDMAC_NATIVE                                 /* on macOS this program is the app's executable; the old one is next to it */
+    char old[4096]; snprintf(old, sizeof old, "%s.i386", argv[0]); if (!access(old, R_OK)) argv[0] = strdup(old);
+#endif
     load(argv[0]);                                   /* the old program: Scion starts this one in its place (src/dyld.cpp) */
     if (getenv("OLDMAC_CHECK")) { report(allrefs, nallrefs); return 0; }
     [pool release];
