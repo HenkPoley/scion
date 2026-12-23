@@ -317,7 +317,7 @@ void x86_call(x86 *c, uint32_t addr) {
     L_JMP_R: n = lookup(r[n->rm]); GO; L_JMP_M: n = lookup(M32); GO;
     L_NOP: NEXT;
     L_BAD: { insn t; decode1(&t, n->pc); die("unknown instruction", n->pc); }
-#ifdef __aarch64__
+#if defined(__aarch64__) && defined(__APPLE__)
     L_JIT: n = arm[n - code](c, mem); GO;            /* runs translated code up to an instruction that it leaves to this loop */
 #else
     L_JIT: NEXT;
