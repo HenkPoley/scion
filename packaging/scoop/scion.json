@@ -1,14 +1,14 @@
 {
-    "version": "0.5.2",
+    "version": "0.5.4",
     "description": "Run macOS apps on Windows: a Wine-like compatibility layer for Mach-O programs (Intel and Apple Silicon)",
     "homepage": "https://github.com/inigo99/scion",
     "license": "MIT",
     "notes": "Metal apps need a GPU driver with Vulkan 1.3. 'scion install App.app' adds an app to the Start menu.",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/inigo99/scion/releases/download/v0.5.2/scion-0.5.2-windows-x64.zip",
-            "hash": "d71994be6dcc473aaf718cf40f2125ca74a7e9fd87b8f5b65338c9891054298d",
-            "extract_dir": "scion-0.5.2-windows-x64"
+            "url": "https://github.com/inigo99/scion/releases/download/v0.5.4/scion-0.5.4-windows-x64.zip",
+            "hash": "a60f41c157a29ac761670f9cbfcbef9b0b5815982d856269704dd69af1e8de0e",
+            "extract_dir": "scion-0.5.4-windows-x64"
         }
     },
     "bin": [

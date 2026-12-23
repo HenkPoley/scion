@@ -1,5 +1,5 @@
 # Builds the installer from a release's windows zip and checks it: silent install, `scion doctor`, PATH, uninstall.
-#   packaging\windows\build.ps1 -Zip scion-0.5.2-windows-x64.zip -Version 0.5.2 [-Doctor]
+#   packaging\windows\build.ps1 -Zip scion-0.5.4-windows-x64.zip -Version 0.5.4 [-Doctor]
 param([Parameter(Mandatory)][string]$Zip, [Parameter(Mandatory)][string]$Version, [switch]$Doctor)
 $ErrorActionPreference = 'Stop'
 $out = Join-Path $PWD 'out'; New-Item -ItemType Directory -Force $out | Out-Null

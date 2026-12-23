@@ -250,8 +250,31 @@ static NSColor *named_color(NSString *name) { /* catalog colors: the NSColor cla
     [self drawInteriorWithFrame:f inView:v];
 }
 @end
+static NSDictionary *cell_attrs(NSCell *c);
 @implementation NSPopUpButtonCell
 - (instancetype)initTextCell:(NSString *)s pullsDown:(BOOL)p { if ((self = [self initTextCell:s])) self.pullsDown = p; return self; }
+/* a table's pop-up column: the items are in the cell, the value is the index of the chosen one */
+- (NSMenu *)menu {
+    if (![super menu]) { id m = cell_attrs(self)[@"NSMenu"]; super.menu = [m isKindOfClass:[NSMenu class]] ? m : [[[NSMenu alloc] init] autorelease]; }
+    return [super menu];
+}
+- (NSArray *)itemArray { return self.menu.itemArray; }
+- (NSInteger)numberOfItems { return self.menu.numberOfItems; }
+- (NSMenuItem *)itemAtIndex:(NSInteger)i { return [self.menu itemAtIndex:i]; }
+- (NSMenuItem *)itemWithTitle:(NSString *)t { return [self.menu itemWithTitle:t]; }
+- (NSString *)itemTitleAtIndex:(NSInteger)i { return [self.menu itemAtIndex:i].title; }
+- (NSInteger)indexOfItem:(NSMenuItem *)i { return [self.menu indexOfItem:i]; }
+- (NSInteger)indexOfItemWithTitle:(NSString *)t { return [self.menu indexOfItemWithTitle:t]; }
+- (NSInteger)indexOfItemWithTag:(NSInteger)t { return [self.menu indexOfItemWithTag:t]; }
+- (NSInteger)indexOfSelectedItem { NSInteger i = [self.objectValue integerValue]; return i >= 0 && i < self.menu.numberOfItems ? i : -1; }
+- (NSMenuItem *)selectedItem { NSInteger i = self.indexOfSelectedItem; return i < 0 ? nil : [self.menu itemAtIndex:i]; }
+- (NSString *)titleOfSelectedItem { return self.selectedItem.title; }
+- (void)selectItemAtIndex:(NSInteger)i { self.objectValue = @(i); }
+- (void)selectItem:(NSMenuItem *)i { [self selectItemAtIndex:[self.menu indexOfItem:i]]; }
+- (void)selectItemWithTitle:(NSString *)t { [self selectItemAtIndex:[self.menu indexOfItemWithTitle:t]]; }
+- (void)addItemWithTitle:(NSString *)t { [self.menu addItemWithTitle:t action:NULL keyEquivalent:@""]; }
+- (void)addItemsWithTitles:(NSArray *)t { for (NSString *s in t) [self addItemWithTitle:s]; }
+- (void)removeAllItems { [self.menu removeAllItems]; }
 @end
 @implementation NSSearchFieldCell @end
 @implementation NSSecureTextFieldCell @end
@@ -397,7 +420,7 @@ NSView *mw_nib_init_view(NSView *self, NSCoder *c) {
 - (void)_mwDecodeNib:(NSCoder *)c {
     NSClipView *clip = [c decodeObjectForKey:@"NSContentView"];
     [super _mwDecodeNib:c];   /* subviews include the clip view and the scrollers */
-    for (NSView *v in [[self.subviews copy] autorelease]) [v removeFromSuperview];
+    for (NSView *v in [[self.subviews copy] autorelease]) if (v != self.contentView) [v removeFromSuperview];   /* ours stays: the document goes there */
     uint32_t sf = (uint32_t)[c decodeInt64ForKey:@"NSsFlags"];
     self.hasVerticalScroller = (sf & 0x10) != 0;
     self.hasHorizontalScroller = (sf & 0x20) != 0;

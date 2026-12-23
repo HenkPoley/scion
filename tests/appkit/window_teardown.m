@@ -30,6 +30,28 @@ int main(void) {
             CHECK(win.isVisible == NO);
         }
         [win close];
+        CHECK(!win.isVisible && ![NSApp.windows containsObject:win]);
+
+        /* A window that is not released when closed can be shown again (a Preferences window), more than once */
+        __block int closes = 0;
+        id token = [[NSNotificationCenter defaultCenter] addObserverForName:NSWindowWillCloseNotification object:win queue:nil usingBlock:^(NSNotification *n) { closes++; }];
+        for (int i = 0; i < 3; i++) {
+            [win makeKeyAndOrderFront:nil];
+            CHECK(win.isVisible && [NSApp.windows containsObject:win]);
+            [win performClose:nil]; [win close];
+            CHECK(!win.isVisible && ![NSApp.windows containsObject:win] && !win.isKeyWindow);
+        }
+        CHECK(closes == 3);
+        [[NSNotificationCenter defaultCenter] removeObserver:token];
+
+        /* and it goes away with its last reference */
+        __weak NSWindow *gone;
+        @autoreleasepool {
+            NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 120, 80) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
+            w.releasedWhenClosed = NO; gone = w;
+            [w makeKeyAndOrderFront:nil]; [w close];
+        }
+        CHECK(gone == nil);
 
         /* 2. Rapid create -> show/raise -> hide -> close teardown */
         for (int i = 0; i < ephemeralCount; i++) {

@@ -12,6 +12,10 @@ static int fails;
 - (NSString *)description { return [NSString stringWithFormat:@"<Vec %@ (%ld,%ld)>", self.name, (long)self.x, (long)self.y]; }
 @end
 
+@interface Echo : NSObject { @public int calls; } @end
+@implementation Echo
+- (void)observeValueForKeyPath:(NSString *)p ofObject:(id)o change:(NSDictionary *)c context:(void *)x { if (++calls < 100) [o setObject:@{} forKey:p]; }
+@end
 int main(int argc, char **argv) {
     @autoreleasepool {
         /* NSString */
@@ -43,6 +47,11 @@ int main(int argc, char **argv) {
         CHECK(ma.count == 3 && [ma[0] intValue] == 30);
         NSInteger sum = 0; for (NSNumber *n in ord) sum += n.integerValue;
         CHECK(sum == 6);
+        NSDictionary *empty = @{};
+        CHECK([empty isKindOfClass:[NSDictionary class]] && empty.count == 0 && empty[@"missing"] == nil);
+        NSMutableDictionary *emptyCopy = [empty mutableCopy];
+        emptyCopy[@"key"] = @1;
+        CHECK(emptyCopy.count == 1 && empty.count == 0);
         NSDictionary *d = @{@"one": @1, @"two": @2, @"three": @[@"x", @"y"]};
         CHECK(d.count == 3 && [d[@"two"] intValue] == 2 && [d[@"three"][1] isEqualToString:@"y"]);
         NSMutableDictionary *md = [NSMutableDictionary dictionary];
@@ -99,6 +108,12 @@ int main(int argc, char **argv) {
         CHECK([[NSDate date] timeIntervalSinceDate:t0] >= 0.04);
         [[NSUserDefaults standardUserDefaults] setInteger:9 forKey:@"n"];
         CHECK([[NSUserDefaults standardUserDefaults] integerForKey:@"n"] == 9);
+        Echo *echo = [Echo new];   /* writing the value back from its observer must end */
+        [[NSUserDefaults standardUserDefaults] addObserver:echo forKeyPath:@"echo" options:0 context:NULL];
+        [[NSUserDefaults standardUserDefaults] setObject:@{} forKey:@"echo"];
+        CHECK(echo->calls == 1);
+        [[NSUserDefaults standardUserDefaults] removeObserver:echo forKeyPath:@"echo"];
+        [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"echo"];
 
         /* ARC + weak */
         __weak NSObject *weakref;

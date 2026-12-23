@@ -49,6 +49,18 @@
     <control>pointing</control>
   </supports>
   <releases>
+    <release version="0.5.4" date="2026-12-23">
+      <url type="details">https://github.com/inigo99/scion/releases/tag/v0.5.4</url>
+      <description>
+        <p>Fixes for Itsycal's About window and Hex Fiend opening files.</p>
+      </description>
+    </release>
+    <release version="0.5.3" date="2026-12-22">
+      <url type="details">https://github.com/inigo99/scion/releases/tag/v0.5.3</url>
+      <description>
+        <p>Current SwiftUI and Metal libraries, more AppKit for older apps, a Linux font fallback and faster drawing.</p>
+      </description>
+    </release>
     <release version="0.5.2" date="2026-12-22">
       <url type="details">https://github.com/inigo99/scion/releases/tag/v0.5.2</url>
       <description>

@@ -1,5 +1,5 @@
 ; Scion's Windows installer (Inno Setup 6). Built from a release's windows zip:
-;   ISCC /DVersion=0.5.2 /DSrc=<unzipped scion-0.5.2-windows-x64 folder> /O<out> scion.iss
+;   ISCC /DVersion=0.5.4 /DSrc=<unzipped scion-0.5.4-windows-x64 folder> /O<out> scion.iss
 ; Per-user (no administrator): C:\Users\<you>\AppData\Local\Programs\Scion, a Start menu entry and, if ticked, the PATH.
 #ifndef Version
   #error Pass /DVersion=...

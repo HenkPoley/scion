@@ -842,6 +842,17 @@ static NSMutableDictionary *g_named;
 - (void)drawAtPoint:(NSPoint)p fromRect:(NSRect)f operation:(NSCompositingOperation)o fraction:(CGFloat)a {
     [self drawInRect:NSMakeRect(p.x, p.y, _size.width, _size.height) fromRect:f operation:o fraction:a];
 }
+/* the calls before macOS 10.10: never scaled, and upwards from p in a flipped view too */
+- (void)compositeToPoint:(NSPoint)p fromRect:(NSRect)f operation:(NSCompositingOperation)o {
+    CGContextRef c = mw_cg();
+    if (!c) return;
+    BOOL flipped = [[NSGraphicsContext currentContext] isFlipped];
+    CGContextSaveGState(c);
+    CGContextClipToRect(c, NSMakeRect(p.x, flipped ? p.y - f.size.height : p.y, f.size.width, f.size.height));
+    [self drawInRect:NSMakeRect(p.x - f.origin.x, flipped ? p.y + f.origin.y - _size.height : p.y - f.origin.y, _size.width, _size.height) fromRect:f operation:o fraction:1];
+    CGContextRestoreGState(c);
+}
+- (void)compositeToPoint:(NSPoint)p operation:(NSCompositingOperation)o { [self compositeToPoint:p fromRect:NSMakeRect(0, 0, _size.width, _size.height) operation:o]; }
 - (void)drawInRect:(NSRect)r fromRect:(NSRect)f operation:(NSCompositingOperation)o fraction:(CGFloat)a respectFlipped:(BOOL)rf hints:(NSDictionary *)h {
     [self drawInRect:r fromRect:f operation:o fraction:a];
 }

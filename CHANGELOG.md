@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+## 0.5.4 (2026-12-23)
+
+- AppKit: the pop-up cell of a table column has its items (Hex Fiend 2.18.1 quit on opening a file, #165); `-[NSScrollView setScrollerStyle:]`.
+- Foundation: `NSUserDefaults` tells key-value observers about new values only (Itsycal's About ran out of stack, #164).
+
+## 0.5.3 (2026-12-22)
+
+- The Windows and Linux packages now carry the Metal and Swift libraries of the sources they are built from. 0.5.2 was built with older ones, so the
+  SwiftUI entries listed under 0.5.2 (Maccy 2.8, #137) arrive with this release. The release workflow now fails instead of packaging stale libraries.
+- Drawing: opaque fills and image copies at whole pixels use native pixel operations instead of the rasterizer.
+- Linux: characters the chosen font lacks (arrows, symbols, other scripts) come from another installed font instead of showing as boxes.
+- Linux: a titled window's top no longer opens above the screen.
+- Windows: a title bar stays in the work area when a menu appears above the content.
+- AppKit: scroll views of a nib show their document (tables in old nibs were missing); a table's image cells keep their scaling and alignment,
+  and its text is dark on a light background; `editColumn:row:withEvent:select:` edits a cell in place with `-[NSWindow fieldEditor:forObject:]`.
+- AppKit: named pasteboards (drag, find...) hold data of any type and no longer share the clipboard; drags with `dragImage:at:...` between
+  views of one window; `beginSheet:modalForWindow:modalDelegate:didEndSelector:contextInfo:`, `-[NSImage compositeToPoint:operation:]`,
+  `convertBaseToScreen:`, `NSDragPboard`, `NSShowAnimationEffect`; nib windows with a close or minimize button get their title bar.
+- AppKit: a window gives keyboard focus to its initial responder when it opens, unless the app chose another; nib windows without a style mask get
+  the standard frame; the notification of a new backing scale carries the previous scale also when a move or resize comes first.
+- AppKit: pop-up buttons keep the enabled state of each menu item. A selection updates the bound index or tag before the button sends its action.
+- AppKit: an application can reopen a closed window when `releasedWhenClosed` is `NO`.
+- Foundation: empty dictionary literals link with recent Clang versions (`__NSDictionary0__struct`).
+- Build: the Linux host compiles with GCC 16.
+- Thanks to HenkPoley for most of these changes.
+
 ## 0.5.2 (2026-12-22)
 
 - From samuelrubiodev's fork: the GCD overcommit watchdog starts only when the pool is saturated and sleeps while there is nothing queued (less idle CPU); the run loop no longer copies its timers and blocks on every pass, and notification centers drop observers whose object is gone.

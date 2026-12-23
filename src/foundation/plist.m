@@ -787,9 +787,11 @@ static void flush_all(void) { @synchronized([NSUserDefaults class]) { for (NSUse
     if (!k) return;
     if (o && ![NSPropertyListSerialization propertyList:o isValidForFormat:NSPropertyListBinaryFormat_v1_0])
         mw_raise("NSInvalidArgumentException", "Attempt to insert non-property list object for key");
-    [self willChangeValueForKey:k]; if (mw_defaults_change_hook) mw_defaults_change_hook(k, NO);
+    /* observers hear of a new value only, as on macOS: a control bound both ways writes back what it was just given */
+    [_l lock]; BOOL same = o ? [_d[k] isEqual:o] : !_d[k]; [_l unlock];
+    if (!same) { [self willChangeValueForKey:k]; if (mw_defaults_change_hook) mw_defaults_change_hook(k, NO); }
     [_l lock]; id copy = [o copy]; [_d setObject:copy forKeyedSubscript:k]; [copy release]; _dirty = YES; [_l unlock];
-    [self didChangeValueForKey:k]; if (mw_defaults_change_hook) mw_defaults_change_hook(k, YES);
+    if (!same) { [self didChangeValueForKey:k]; if (mw_defaults_change_hook) mw_defaults_change_hook(k, YES); }
     [[NSNotificationCenter defaultCenter] postNotificationName:NSUserDefaultsDidChangeNotification object:self];
 }
 - (void)removeObjectForKey:(NSString *)k { [self setObject:nil forKey:k]; }

@@ -1211,10 +1211,11 @@ SET_OBJ(TrackFillColor, _trackFillColor, NSColor *)
 @end
 
 @implementation NSPopUpButton
-- (instancetype)initWithFrame:(NSRect)r pullsDown:(BOOL)f { if ((self = [super initWithFrame:r])) { _pullsDown = f; _autoenablesItems = YES; _menu = [[NSMenu alloc] init]; objc_setAssociatedObject(self, "mw_sel", @(-1), 1); } return self; }
+- (instancetype)initWithFrame:(NSRect)r pullsDown:(BOOL)f { if ((self = [super initWithFrame:r])) { _pullsDown = f; _autoenablesItems = YES; self.menu = [[[NSMenu alloc] init] autorelease]; objc_setAssociatedObject(self, "mw_sel", @(-1), 1); } return self; }
 - (instancetype)initWithFrame:(NSRect)r { return [self initWithFrame:r pullsDown:NO]; }
 + (instancetype)popUpButtonWithMenu:(NSMenu *)m target:(id)t action:(SEL)a { NSPopUpButton *b = [[[self alloc] initWithFrame:NSZeroRect pullsDown:NO] autorelease]; b.menu = m; b.target = t; b.action = a; if (m.numberOfItems) [b selectItemAtIndex:0]; [b sizeToFit]; return b; }
 + (instancetype)pullDownButtonWithTitle:(NSString *)t menu:(NSMenu *)m { NSPopUpButton *b = [[[self alloc] initWithFrame:NSZeroRect pullsDown:YES] autorelease]; b.menu = m; b.title = t; [b sizeToFit]; return b; }
+- (void)setMenu:(NSMenu *)m { if (m == _menu) return; [_menu release]; _menu = [m retain]; if (m) objc_setAssociatedObject(m, "mw_popup", @YES, 1); }   /* item_valid in menu.m */
 - (void)dealloc { [_menu release]; [super dealloc]; }
 - (NSInteger)_sel { return [objc_getAssociatedObject(self, "mw_sel") integerValue]; }
 - (NSInteger)numberOfItems { return _menu.numberOfItems; }
@@ -1258,9 +1259,11 @@ SET_OBJ(TrackFillColor, _trackFillColor, NSColor *)
     NSPoint at = [self convertPoint:NSMakePoint(b.origin.x, self.isFlipped ? NSMaxY(b) : b.origin.y) toView:nil];
     NSMenuItem *i = mw_popup_choose(_menu, self.window, at);
     self.highlighted = NO;
-    if (!i || !i.enabled) return;
-    if (!_pullsDown) [self selectItem:i];
-    if (i.action) [NSApp sendAction:i.action to:i.target from:i];
+    if (i && i.enabled) [self _mwChose:i];
+}
+- (void)_mwChose:(NSMenuItem *)i {
+    if (!_pullsDown) { [self selectItem:i]; mw_store_binding(self, @"selectedIndex", @([self _sel])); mw_store_binding(self, @"selectedTag", @(i.tag)); }
+    if (i.action && i.action != @selector(_popUpItemAction:)) [NSApp sendAction:i.action to:i.target from:i];
     [self sendAction:self.action to:self.target];
 }
 - (void)mouseUp:(NSEvent *)e { }
@@ -1430,7 +1433,7 @@ NSNotificationName const NSTextDidBeginEditingNotification = @"NSTextDidBeginEdi
  * and a caret; clicking and dragging, typing, deleting, the arrows and copy/paste. ponytail: no input methods, no undo. */
 @implementation NSTextView {
     NSTextStorage *_storage; NSLayoutManager *_lm; NSTextContainer *_tc; NSDictionary *_typing; NSColor *_ipColor;
-    NSRange _sel; id<NSTextViewDelegate> _tvDelegate; BOOL _allowsUndo, _fieldEditor, _vres, _hres; NSSize _minSize, _maxSize, _inset;
+    NSRange _sel; id<NSTextViewDelegate> _tvDelegate; BOOL _allowsUndo, _fieldEditor, _ending, _vres, _hres; NSInteger _movement; NSSize _minSize, _maxSize, _inset;
     _MWTextLayout *_layout; NSString *_layoutText; CGFloat _layoutWidth; NSUInteger _anchor;
 }
 @synthesize allowsUndo = _allowsUndo, fieldEditor = _fieldEditor, verticallyResizable = _vres, horizontallyResizable = _hres, minSize = _minSize, maxSize = _maxSize, textContainerInset = _inset;
@@ -1557,9 +1560,13 @@ NSNotificationName const NSTextDidBeginEditingNotification = @"NSTextDidBeginEdi
     self.needsDisplay = YES; return YES;
 }
 - (BOOL)resignFirstResponder {
-    NSNotification *n = [NSNotification notificationWithName:NSTextDidEndEditingNotification object:self];
+    if (_ending) return YES;   /* the delegate takes a field editor out of its window: that resigns again */
+    _ending = YES;
+    NSNotification *n = [NSNotification notificationWithName:NSTextDidEndEditingNotification object:self userInfo:@{@"NSTextMovement": @(_movement)}];
+    _movement = 0;
     if ([(id)_tvDelegate respondsToSelector:@selector(textDidEndEditing:)]) [_tvDelegate textDidEndEditing:n];
     [[NSNotificationCenter defaultCenter] postNotification:n];
+    _ending = NO;
     self.needsDisplay = YES; return YES;
 }
 - (void)mouseDown:(NSEvent *)e {
@@ -1610,7 +1617,12 @@ NSNotificationName const NSTextDidBeginEditingNotification = @"NSTextDidBeginEdi
     [self _mwReplace:r.location == NSNotFound ? _sel : r with:t ?: @""];
 }
 - (void)insertText:(id)s { [self insertText:s replacementRange:NSMakeRange(NSNotFound, 0)]; }
-- (void)insertNewline:(id)s { if (_fieldEditor) [self.window makeFirstResponder:nil]; else [self insertText:@"\n"]; }
+- (void)insertNewline:(id)s {
+    if (!_fieldEditor) { [self insertText:@"\n"]; return; }
+    id d = _tvDelegate;
+    _movement = 0x10;   /* NSReturnTextMovement */
+    [self.window makeFirstResponder:[d isKindOfClass:[NSTableView class]] ? d : nil];
+}
 - (void)insertLineBreak:(id)s { [self insertText:@"\n"]; }
 - (void)insertNewlineIgnoringFieldEditor:(id)s { [self insertText:@"\n"]; }
 - (void)insertTab:(id)s { if (_fieldEditor) [self.window selectNextKeyView:self]; else [self insertText:@"\t"]; }

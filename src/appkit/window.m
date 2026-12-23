@@ -309,6 +309,7 @@ static void set_size_limit(NSWindow *w, uint32_t wid, int what, NSSize s, CGFloa
 
 - (void)_mwShow:(int)how {
     if (_closed) return;
+    if (how && [g_windows indexOfObjectIdenticalTo:self] == NSNotFound) [g_windows addObject:self];   /* shown again after -close */
     BOOL was = _isVisible;
     ui(UI_WINDOW_SET, _wid, UI_W_SHOW, (uint64_t)how, 0, 0);
     _isVisible = how != 0;
@@ -334,12 +335,17 @@ static void set_size_limit(NSWindow *w, uint32_t wid, int what, NSSize s, CGFloa
 - (void)becomeMainWindow { [self _mwPost:NSWindowDidBecomeMainNotification]; }
 - (void)resignMainWindow { [self _mwPost:NSWindowDidResignMainNotification]; }
 - (void)close {
-    if (_closed) return;
+    if (_closed || [g_windows indexOfObjectIdenticalTo:self] == NSNotFound) return;
     [self retain];
     [self _mwPost:NSWindowWillCloseNotification];
-    _closed = YES; _isVisible = NO;
-    [_contentView _mwDetachLayers]; /* Metal stops presenting before the host window goes */
-    ui(UI_WINDOW_SET, _wid, UI_W_CLOSE, 0, 0, 0);
+    if (_releasedWhenClosed) {
+        _closed = YES; _isVisible = NO;
+        [_contentView _mwDetachLayers]; /* Metal stops presenting before the host window goes */
+        ui(UI_WINDOW_SET, _wid, UI_W_CLOSE, 0, 0, 0);
+    } else { /* only hidden: its owner can show it again (a Preferences window). -dealloc destroys the host window */
+        [self _mwShow:0];
+        if (_isKey) { _isKey = NO; [self resignKeyWindow]; [self resignMainWindow]; } /* off the list, it gets no more host events */
+    }
     [g_windows removeObjectIdenticalTo:self];
     /* ponytail: "released when closed" gives up no reference of its creator's: code built with ARC releases its own,
        and both would free the window twice (once more for each object, a notification say, still holding it). Code
@@ -477,6 +483,18 @@ static void set_size_limit(NSWindow *w, uint32_t wid, int what, NSSize s, CGFloa
 - (NSRect)convertRectFromScreen:(NSRect)r { return NSOffsetRect(r, -_contentRect.origin.x, -_contentRect.origin.y); }
 - (NSPoint)convertPointToScreen:(NSPoint)p { return NSMakePoint(p.x + _contentRect.origin.x, p.y + _contentRect.origin.y); }
 - (NSPoint)convertPointFromScreen:(NSPoint)p { return NSMakePoint(p.x - _contentRect.origin.x, p.y - _contentRect.origin.y); }
+- (NSPoint)convertBaseToScreen:(NSPoint)p { return [self convertPointToScreen:p]; }
+- (NSPoint)convertScreenToBase:(NSPoint)p { return [self convertPointFromScreen:p]; }
+/* one text view per window, lent to whatever is being edited */
+- (NSText *)fieldEditor:(BOOL)create forObject:(id)o {
+    NSTextView *t = objc_getAssociatedObject(self, "mw_field_editor");
+    if (!t && create) {
+        t = [[[NSTextView alloc] initWithFrame:NSMakeRect(0, 0, 100, 17)] autorelease];
+        t.fieldEditor = YES; t.richText = NO; t.verticallyResizable = NO;   /* stays the size of its cell */
+        objc_setAssociatedObject(self, "mw_field_editor", t, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    return (NSText *)t;
+}
 - (NSButton *)standardWindowButton:(NSWindowButton)b { return nil; }
 - (void)addChildWindow:(NSWindow *)w ordered:(NSWindowOrderingMode)o { [w orderFront:nil]; }
 - (void)removeChildWindow:(NSWindow *)w { }
@@ -944,6 +962,6 @@ static NSRect rect_of(NSPoint a, NSPoint b) { return NSMakeRect(fmin(a.x, b.x), 
     return b;
 }
 - (void)cacheDisplayInRect:(NSRect)r toBitmapImageRep:(NSBitmapImageRep *)b { [self layoutSubtreeIfNeeded]; mw_cache_display(self, r, b); }
-- (void)registerForDraggedTypes:(NSArray *)t { }
-- (void)unregisterDraggedTypes { }
+- (void)registerForDraggedTypes:(NSArray *)t { objc_setAssociatedObject(self, "mw_drag_types", t, OBJC_ASSOCIATION_COPY_NONATOMIC); }
+- (void)unregisterDraggedTypes { [self registerForDraggedTypes:nil]; }
 @end
