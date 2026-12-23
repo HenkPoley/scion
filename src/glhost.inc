@@ -53,7 +53,19 @@ struct GLWindowPass {
     GLint viewport[4];
 };
 
-static void draw_gl_strip(const MwImage &strip, GLuint &texture) {
+static bool draw_gl_strip(const MwImage &strip, GLuint &texture) {
+    // OpenGL 1.x requires power-of-two textures. Only the occupied part
+    // of the texture maps to the strip. Use the compositor above the limit.
+    unsigned w = strip.w, h = strip.h;
+    const GLubyte *version = glGetString(GL_VERSION);
+    if (version && version[0] == '1') {
+        GLint limit = 0;
+        glGetIntegerv(GL_MAX_TEXTURE_SIZE, &limit);
+        if (limit <= 0 || w > (unsigned)limit || h > (unsigned)limit) return false;
+        for (w = 1; w < strip.w; w *= 2) {}
+        for (h = 1; h < strip.h; h *= 2) {}
+    }
+    const GLfloat u = (GLfloat)strip.w / w, v = (GLfloat)strip.h / h;
     glPushAttrib(GL_ALL_ATTRIB_BITS);
     glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
@@ -80,12 +92,17 @@ static void draw_gl_strip(const MwImage &strip, GLuint &texture) {
     if (strip.pixels) {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, strip.w, strip.h, 0, GL_BGRA_EXT, GL_UNSIGNED_BYTE, strip.pixels);
+        if (w == strip.w && h == strip.h) {
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_BGRA_EXT, GL_UNSIGNED_BYTE, strip.pixels);
+        } else {
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, strip.w, strip.h, GL_BGRA_EXT, GL_UNSIGNED_BYTE, strip.pixels);
+        }
     }
     glBegin(GL_QUADS);
-    glTexCoord2f(0, 1); glVertex2f(-1, -1);
-    glTexCoord2f(1, 1); glVertex2f( 1, -1);
-    glTexCoord2f(1, 0); glVertex2f( 1,  1);
+    glTexCoord2f(0, v); glVertex2f(-1, -1);
+    glTexCoord2f(u, v); glVertex2f( 1, -1);
+    glTexCoord2f(u, 0); glVertex2f( 1,  1);
     glTexCoord2f(0, 0); glVertex2f(-1,  1);
     glEnd();
     glPopMatrix();
@@ -93,6 +110,7 @@ static void draw_gl_strip(const MwImage &strip, GLuint &texture) {
     glMatrixMode(GL_PROJECTION); glPopMatrix();
     glPopClientAttrib();
     glPopAttrib();
+    return true;
 }
 
 static void trace_gl_swap(const GLWindowPass &pass, uint64_t batch, uint64_t start, bool upload) {

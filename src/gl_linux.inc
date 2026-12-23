@@ -21,7 +21,7 @@ namespace gl_host {
     X(glMatrixMode) X(glMultMatrixd) X(glPopMatrix) X(glPushMatrix) X(glScalef) X(glTranslatef) X(glVertex2f) X(glVertex3f) \
     X(glVertexPointer) X(glViewport) X(glBindTexture) X(glGenTextures) X(glGetError) X(glGetIntegerv) X(glGetString) \
     X(glPixelStorei) X(glPopAttrib) X(glPopClientAttrib) X(glPushAttrib) X(glPushClientAttrib) X(glReadPixels) X(glTexCoord2f) \
-    X(glTexEnvi) X(glTexImage2D) X(glTexParameteri)
+    X(glTexEnvi) X(glTexImage2D) X(glTexSubImage2D) X(glTexParameteri)
 #define EGL_FUNCTIONS(X) X(eglBindAPI) X(eglChooseConfig) X(eglCreateContext) X(eglCreatePbufferSurface) X(eglCreateWindowSurface) \
     X(eglDestroyContext) X(eglDestroySurface) X(eglGetConfigAttrib) X(eglGetCurrentContext) X(eglGetCurrentSurface) X(eglGetDisplay) \
     X(eglGetError) X(eglInitialize) X(eglMakeCurrent) X(eglSwapBuffers) X(eglSwapInterval)
@@ -246,7 +246,7 @@ static A end_window(Context *c, const MwImage *strip, bool flushed) {
     if (strip) {
         if ((!c->strip && !strip->pixels) || !strip->h || strip->w != (unsigned)pass.width || strip->h < (unsigned)pass.inset ||
             strip->h > (unsigned)(pass.height + pass.inset)) return 0;
-        draw_gl_strip(*strip, c->strip);
+        if (!draw_gl_strip(*strip, c->strip)) return 0;
     } else if (pass.inset) return 0;
     if (t_test) { t_test_pixels = gl_test_pixels(pass, t_test_pixels); t_test = false; }
     if (getenv("SCION_GL_VERIFY")) gl_verify(pass, strip);

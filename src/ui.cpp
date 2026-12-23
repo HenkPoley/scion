@@ -1381,7 +1381,7 @@ A hc_ui(A op, A a, A b, A c, A d, A e) {
             GLuint &texture = gl_strips[pass.context];
             if ((!texture && !strip->pixels) || !strip->h || strip->w != (unsigned)pass.width || strip->h < (unsigned)pass.inset ||
                 strip->h > (unsigned)(pass.height + pass.inset)) return 0;
-            draw_gl_strip(*strip, texture);
+            if (!draw_gl_strip(*strip, texture)) return 0;
         } else if (pass.inset) return 0;
         if (test_gl) {
             test_pixels = gl_test_pixels(pass, test_pixels);
