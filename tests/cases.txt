@@ -9,6 +9,8 @@ hello {arch} (chained fixups)      | fib(49) = 7778742049 | 42  | - | hello_chai
 scion doctor                      | Scion is ready       | 0   | - | doctor
 a disk image is explained         | disk image or archive     | 70  | - | not-a-program.dmg
 hello {arch} (non-ASCII paths)     | fib(49) = 7778742049 | 42  | LOCALAPPDATA=ünï-日本\appdata | ünï-日本/hello_{arch}
+32-bit Intel app {arch}: runs      | scion-old-app: 3 calls     | 42  | SCION_ARCH={arch} | Old.app
+32-bit Intel app: what it lacks    | no function: _not_in_scion | 0   | OLDMAC_CHECK=1 | Old.app
 signals + Mach {arch}              | failures=0           | 0   | - | mach_signals_{arch}
 Blocks + GCD {arch}                | failures=0           | 0   | - | gcd_{arch}
 dylib via @rpath + TLV {arch}      | dylib @rpath OK      | 42  | - | dylib/app_{arch}

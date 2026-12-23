@@ -5,6 +5,8 @@ use alloc::{vec, vec::Vec};
 
 pub const CPU_X86_64: u32 = 0x0100_0007;
 pub const CPU_ARM64: u32 = 0x0100_000c;
+pub const CPU_I386: u32 = 7;
+pub const MH_MAGIC_32: u32 = 0xfeed_face;
 const MH_MAGIC_64: u32 = 0xfeed_facf;
 const FAT_CIGAM: u32 = 0xbeba_feca;
 const MH_SIZE: usize = 32;
@@ -95,6 +97,14 @@ pub fn pick_slice(f: &[u8], want: u32) -> Option<(usize, usize)> {
     }
     if u32_at(f, 0)? != MH_MAGIC_64 { return None; }
     (want == 0 || u32_at(f, 4)? == want).then_some((0, f.len()))
+}
+
+/// Whether the only Intel or ARM code in a file is 32-bit Intel code (Mac OS X 10.4 to 10.14): src/i386 runs that.
+pub fn only_i386(f: &[u8]) -> bool {
+    if u32_at(f, 0) != Some(FAT_CIGAM) { return u32_at(f, 0) == Some(MH_MAGIC_32) && u32_at(f, 4) == Some(CPU_I386); }
+    let k = be32_at(f, 4).unwrap_or(0) as usize;
+    let cpus = || (0..k.min(64)).map_while(|i| be32_at(f, 8 + i * 20));
+    cpus().any(|c| c == CPU_I386) && !cpus().any(|c| c == CPU_X86_64 || c == CPU_ARM64)
 }
 
 /// What a load command gives the loader. Offsets are from the start of the slice.

@@ -143,7 +143,7 @@ static bool load_app(const std::wstring &arg, App &a) {
     while (!a.path.empty() && (a.path.back() == L'\\' || a.path.back() == L'/')) a.path.pop_back();
     if (!is_dir(a.path) || !read_plist(a.path + L"\\Contents\\Info.plist", a.info) || a.info.t != PVal::DICT) return false;
     std::wstring leaf = a.path.substr(a.path.find_last_of(L"\\/") + 1);
-    if (leaf.size() > 4 && !_wcsicmp(leaf.c_str() + leaf.size() - 4, L".app")) leaf.resize(leaf.size() - 4);
+    for (const wchar_t *e : {L".app", L".saver"}) if (size_t n = wcslen(e); leaf.size() > n && !_wcsicmp(leaf.c_str() + leaf.size() - n, e)) leaf.resize(leaf.size() - n);
     a.id = a.info.str("CFBundleIdentifier"); if (a.id.empty()) a.id = utf8(leaf);
     a.name = a.info.str("CFBundleDisplayName"); if (a.name.empty()) a.name = a.info.str("CFBundleName"); if (a.name.empty()) a.name = utf8(leaf);
     a.exe = a.info.str("CFBundleExecutable"); if (a.exe.empty()) a.exe = utf8(leaf);

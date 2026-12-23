@@ -19,6 +19,10 @@ pub unsafe extern "C" fn scion_macho_slice(f: *const u8, n: usize, want: u32, of
     }
 }
 
+/// See `only_i386`. # Safety: `f` points to `n` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn scion_macho_only_i386(f: *const u8, n: usize) -> bool { macho::only_i386(unsafe { bytes(f, n) }) }
+
 #[repr(C)]
 pub struct ScionMachoLayout { pub lo: u64, pub hi: u64, pub arm: bool }
 

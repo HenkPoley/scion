@@ -12,6 +12,8 @@ extern "C" {
 
 /* the slice to load: want = the CPU type to require, or 0 to prefer x86_64 (else arm64) */
 bool scion_macho_slice(const uint8_t *file, size_t n, uint32_t want, size_t *off, size_t *len);
+/* no 64-bit slice, but one of 32-bit Intel code */
+bool scion_macho_only_i386(const uint8_t *file, size_t n);
 
 /* load commands, reported to cmd(ctx, kind, value); value is an offset from the slice unless noted */
 enum { SCION_LC_SEGMENT = 1, SCION_LC_DYLD_INFO, SCION_LC_CHAINED_FIXUPS, SCION_LC_EXPORTS_TRIE,

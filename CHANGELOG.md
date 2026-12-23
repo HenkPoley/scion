@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Experimental: apps and screen savers with only 32-bit Intel code start directly (`scion MacSwear.app`). Scion runs them with `lib/oldmac`
+  (`src/i386`), which knows only what MacSwear 1.0 and LotsaSnow 1.2 need.
+
 ## 0.5.2 (2026-12-22)
 
 - From samuelrubiodev's fork: the GCD overcommit watchdog starts only when the pool is saturated and sleeps while there is nothing queued (less idle CPU); the run loop no longer copies its timers and blocks on every pass, and notification centers drop observers whose object is gone.

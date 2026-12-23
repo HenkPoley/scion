@@ -424,8 +424,7 @@ static void report(u32 refs, u32 n) {                /* OLDMAC_CHECK=1: what the
 int main(int argc, char **argv) {
     trace = getenv("OLDMAC_TRACE") != 0;
     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
-    NSString *exe = [[NSBundle mainBundle] executablePath]; const char *path = getenv("OLDMAC_APP");
-    load(path ? path : [[exe stringByAppendingString:@".i386"] fileSystemRepresentation]);
+    load(argv[0]);                                   /* the old program: Scion starts this one in its place (src/dyld.cpp) */
     if (getenv("OLDMAC_CHECK")) { report(allrefs, nallrefs); return 0; }
     [pool release];
     if (bundle) { extern int saver_main(void); return saver_main(); }

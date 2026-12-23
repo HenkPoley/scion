@@ -179,16 +179,25 @@ static Image *load_rec(const std::string &path, uint32_t cpu) {
     }
     return im;
 }
+/* A program with only 32-bit Intel code: lib/oldmac (src/i386) is what runs. It reads the program from argv[0], and the
+ * guest's executable path stays the program's, so its bundle, resources and settings are its own. */
+static Image *map_main(const std::string &path, uint32_t want) {
+    Image *im = map_image(path, want);
+    size_t n = 0; const void *f = im ? nullptr : host_map_file(path, &n);
+    if (!f || !scion_macho_only_i386((const uint8_t *)f, n)) return im;
+    if (!(im = map_image(g_lib_dir + "/oldmac", want))) g_load_err = "it has only 32-bit Intel code, and lib/oldmac, which runs that, is missing next to scion or damaged";
+    return im;
+}
 Image *load_all(const std::string &main_path) {
     std::vector<uint8_t> probe;
     /* SCION_ARCH=arm64 (or x86_64) picks that slice of a universal program instead of the native x86_64 one */
     const char *arch = getenv("SCION_ARCH");
 #ifdef __aarch64__   /* an ARM host runs arm64 programs only (through dynarmic): the arm64 slice by default */
-    Image *main = map_image(main_path, arch && !strcmp(arch, "x86_64") ? CPU_X86_64 : CPU_ARM64);
-    if (!main) die(mw_why_not(main_path, g_load_err + " (an ARM machine runs Apple Silicon programs, not Intel-only ones)").c_str());
+    Image *main = map_main(main_path, arch && !strcmp(arch, "x86_64") ? CPU_X86_64 : CPU_ARM64);
+    if (!main) die(mw_why_not(main_path, g_load_err + (g_load_err[0] == 'n' ? " (an ARM machine runs Apple Silicon programs, not Intel-only ones)" : "")).c_str());
     if (!main->arm) die("x86_64 programs need an x86_64 machine: this one runs arm64 (Apple Silicon) programs");
 #else
-    Image *main = map_image(main_path, arch && !strcmp(arch, "arm64") ? CPU_ARM64 : arch && !strcmp(arch, "x86_64") ? CPU_X86_64 : 0);
+    Image *main = map_main(main_path, arch && !strcmp(arch, "arm64") ? CPU_ARM64 : arch && !strcmp(arch, "x86_64") ? CPU_X86_64 : 0);
 #endif
     if (!main) die(mw_why_not(main_path, g_load_err).c_str());
     g_main = main;

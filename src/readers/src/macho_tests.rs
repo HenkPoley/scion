@@ -49,6 +49,22 @@ fn slices() {
 }
 
 #[test]
+fn old_intel() {
+    let fat = |cpus: &[u32]| {
+        let mut f = vec![0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, cpus.len() as u8];
+        for c in cpus { for w in [*c, 0, 0x1000, 0x1000, 12] { f.extend_from_slice(&w.to_be_bytes()); } }
+        f
+    };
+    assert!(only_i386(&fat(&[18, CPU_I386])));
+    assert!(!only_i386(&fat(&[CPU_I386, CPU_X86_64])));
+    assert!(!only_i386(&fat(&[18])));
+    let mut cut = fat(&[18, CPU_I386]); cut.truncate(30); assert!(!only_i386(&cut));
+    cut[4] = 0xff; assert!(!only_i386(&cut)); assert!(!only_i386(&[]));
+    assert!(only_i386(&[0xce, 0xfa, 0xed, 0xfe, 7, 0, 0, 0]));
+    assert!(!only_i386(&macho(CPU_X86_64, &[])));
+}
+
+#[test]
 fn load_commands() {
     let m = macho(CPU_ARM64, &[segment("__PAGEZERO", 0, 0x1_0000_0000, 0, 0, 0), segment("__TEXT", 0x1_0000_0000, 0x4000, 0, 0x1000, 5),
                                lc_str(LC_LOAD_DYLIB, 24, "/usr/lib/libSystem.B.dylib"), lc_str(LC_LOAD_WEAK_DYLIB, 24, "@rpath/W.dylib"),

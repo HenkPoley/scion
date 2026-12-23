@@ -98,6 +98,11 @@ for a in x86_64 arm64; do
   job clang $G $KIT -Wno-atomic-property-with-user-defined-accessor $OBJC -c gamecontroller/gc.m -o $T/gc_$a.o
   job clang $G -isysroot ../sdk/darwin -isystem ../sdk/include -fblocks $W -Wno-four-char-constants -c audio/audiotoolbox.c -o $T/at_$a.o
 done
+# lib/oldmac: runs programs that have only 32-bit Intel code (src/i386)
+for a in x86_64 arm64; do for f in oldmac.m screensaver.m x86i.c; do
+  job clang -target $a-apple-macos11 -O2 -isysroot ../sdk/darwin -isystem ../sdk/include -fblocks -ffp-contract=off -fno-strict-aliasing -w \
+    $OBJC -c i386/$f -o $T/old_${f%.*}_$a.o
+done; done
 # the hosts: scion.exe (MinGW), scionw.exe and, with dynarmic for Linux and SDL2/FreeType/fontconfig/libpng/libjpeg/libcurl, scion
 DI="-I$D/src -I$D/externals/mcl/include -I$D/externals/fmt/include"
 for f in host dyld arm64 ui install net http proc; do job x86_64-w64-mingw32-g++-posix -std=c++20 -O2 $W -municode $DI -c $f.cpp -o $T/win_$f.o; done
@@ -128,6 +133,8 @@ for a in x86_64 arm64; do
   dylib $a $F/Metal.framework/Versions/A/Metal $T/mtl_$a.dylib $T/mtl_*_$a.o $T/fnd_$a.dylib $T/objc_$a.dylib $T/ls_$a.dylib
   # AppKit (Cocoa, CoreGraphics, CoreVideo and MetalKit alias onto it; the host half is ui.cpp / ui_linux.cpp)
   dylib $a $F/AppKit.framework/Versions/C/AppKit $T/ak_$a.dylib $T/ak_*_$a.o $T/mtl_$a.dylib $T/fnd_$a.dylib $T/objc_$a.dylib $T/ls_$a.dylib
+  # oldmac, a program: 32-bit Intel apps on the libraries above
+  ld64.lld-18 -arch $a -platform_version macos 11.0 11.0 -o $T/old_$a.dylib $T/old_*_$a.o $T/ak_$a.dylib $T/fnd_$a.dylib $T/objc_$a.dylib $T/ls_$a.dylib
   # GameController (CoreHaptics aliases onto it): controllers from UI_PAD, haptics -> UI_RUMBLE
   dylib $a $F/GameController.framework/Versions/A/GameController $T/gc_$a.dylib $T/gc_$a.o $T/fnd_$a.dylib $T/objc_$a.dylib $T/ls_$a.dylib
   # AudioToolbox (AudioUnit and CoreAudio alias onto it): sound through UI_AUDIO_*
@@ -136,6 +143,7 @@ done
 for l in ls:libSystem.B cxx:libc++.1 objc:libobjc.A fnd:Foundation mtl:Metal ak:AppKit gc:GameController at:AudioToolbox; do
   llvm-lipo-18 -create $T/${l%%:*}_x86_64.dylib $T/${l%%:*}_arm64.dylib -output $OUT/lib/${l#*:}.dylib
 done
+llvm-lipo-18 -create $T/old_x86_64.dylib $T/old_arm64.dylib -output $OUT/lib/oldmac
 x86_64-w64-mingw32-g++-posix -municode $T/win_*.o $(rust_lib x86_64-pc-windows-gnu) -o $OUT/scion.exe \
   $B/src/dynarmic/libdynarmic.a $(find $B/externals -name '*.a') -lws2_32 -lwinhttp -lshlwapi -lbcrypt -lwinmm -lsynchronization -ldwmapi -lole32 -luuid -lgdi32 -lopengl32 -lglu32 \
   -lshell32 -lcomctl32 -lwindowscodecs -static -Wl,-Map=../out/scion.map

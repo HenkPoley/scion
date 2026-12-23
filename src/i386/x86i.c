@@ -209,7 +209,7 @@ static inline int cond(const x86 *c, int cc) {
 static inline int32_t toint(double v) { return v >= -2147483648.0 && v < 2147483648.0 ? (int32_t)v : INT32_MIN; }   /* as cvtt*: out of range is 0x80000000 */
 static inline uint8_t *b8(x86 *c, int r) { return (uint8_t *)&c->r[r & 3] + (r >> 2); }
 
-#ifdef __aarch64__
+#if defined(__aarch64__) && defined(__APPLE__)
 #include "x86j.inc"
 #define HOT if (++n->heat == 60) translate(n);
 #else

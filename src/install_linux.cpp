@@ -108,17 +108,18 @@ static bool load_app(const std::string &arg, App &a) {
     std::string f;
     if (!read_file(a.path + "/Contents/Info.plist", f) || !parse_plist(f, a.info) || a.info.t != PVal::DICT) return false;
     std::string leaf = a.path.substr(a.path.find_last_of('/') + 1);
-    if (leaf.size() > 4 && !strcasecmp(leaf.c_str() + leaf.size() - 4, ".app")) leaf.resize(leaf.size() - 4);
+    for (const char *e : {".app", ".saver"}) if (size_t n = strlen(e); leaf.size() > n && !strcasecmp(leaf.c_str() + leaf.size() - n, e)) leaf.resize(leaf.size() - n);
     a.id = a.info.str("CFBundleIdentifier"); if (a.id.empty()) a.id = leaf;
     a.name = a.info.str("CFBundleDisplayName"); if (a.name.empty()) a.name = a.info.str("CFBundleName"); if (a.name.empty()) a.name = leaf;
     a.exe = a.info.str("CFBundleExecutable"); if (a.exe.empty()) a.exe = leaf;
     a.version = a.info.str("CFBundleShortVersionString");
     return true;
 }
-/* scion App.app: the executable to run */
+/* scion App.app (or an old Screen.saver, src/i386): the executable to run */
 std::string mw_bundle_executable(const std::string &arg) {
     std::string a0 = arg; while (a0.size() > 1 && a0.back() == '/') a0.pop_back();
-    if (a0.size() < 4 || strcasecmp(a0.c_str() + a0.size() - 4, ".app")) return "";
+    auto ends = [&](const char *e) { size_t n = strlen(e); return a0.size() > n && !strcasecmp(a0.c_str() + a0.size() - n, e); };
+    if (!ends(".app") && !ends(".saver")) return "";
     App a;
     if (!load_app(a0, a)) return "";
     std::string exe;
